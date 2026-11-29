@@ -121,6 +121,7 @@ final class OrderRepository
               stats_price = VALUES(stats_price),
               seller_price = COALESCE(seller_price, VALUES(seller_price))';
         $created = wb_time($o['date'] ?? null) ?? now();
+        Sizes::fromOrder($storeId, $o['barcode'] ?? null, isset($o['nmId']) ? (int) $o['nmId'] : null, $o['techSize'] ?? null);
         $total = isset($o['totalPrice']) ? (float) $o['totalPrice'] : null;
         // Цена продавца со скидкой продавца — как в отчётах WB о продажах
         $sellerPrice = isset($o['priceWithDisc']) && (float) $o['priceWithDisc'] > 0
@@ -203,6 +204,7 @@ final class OrderRepository
               chrt_id = COALESCE(chrt_id, VALUES(chrt_id)),
               is_mp = 1';
         $created = wb_time($o['createdAt'] ?? null) ?? now();
+        Sizes::fromOrder($storeId, is_array($o['skus'] ?? null) ? ($o['skus'][0] ?? null) : null, isset($o['nmId']) ? (int) $o['nmId'] : null, null);
         return DB::exec($sql, [
             'store'    => $storeId,
             'srid'     => (string) $o['rid'],
@@ -273,6 +275,7 @@ final class OrderRepository
                 now(),
             ]
         );
+        Sizes::fromCard($storeId, $card);
     }
 
     // ---------------------------------------------------------------- выборки для ленты
@@ -336,12 +339,13 @@ final class OrderRepository
 
     private const SELECT = 'SELECT o.*, s.name AS store_name, s.currency AS store_currency, p.title AS p_title, p.photo AS p_photo,
             p.brand AS p_brand, p.subject AS p_subject, p.vendor_code AS p_vendor,
-            p.cost_price AS p_cost, p.commission_pct AS p_commission, p.subject_id AS p_subject_id,
+            COALESCE(ps.cost_price, p.cost_price) AS p_cost, p.commission_pct AS p_commission, p.subject_id AS p_subject_id,
             p.volume_l AS p_volume, p.volume_src AS p_volume_src, p.dims AS p_dims,
             p.stock_wb AS p_stock, p.stock_to_client AS p_stock_to, p.stock_from_client AS p_stock_from, p.stock_at AS p_stock_at
         FROM orders o
         JOIN stores s ON s.id = o.store_id
-        LEFT JOIN products p ON p.store_id = o.store_id AND p.nm_id = o.nm_id';
+        LEFT JOIN products p ON p.store_id = o.store_id AND p.nm_id = o.nm_id
+        LEFT JOIN product_sizes ps ON ps.store_id = o.store_id AND ps.barcode = o.barcode';
 
     /** @param array|null $profit настройки прибыли кабинета (Profit::settings) или null, если расчёт недоступен по тарифу */
     public static function list(array $storeIds, array $f, int $limit = 50, ?int $beforeId = null, ?string $beforeDate = null, ?array $profit = null): array
@@ -467,9 +471,10 @@ final class OrderRepository
         [$where, $params] = self::buildWhere($storeIds, $f);
         $ctx = Profit::context($storeIds);
         $stmt = DB::query("SELECT o.store_id, o.status, o.cancel_type, o.scheme, o.is_mp, o.seller_price, o.warehouse, o.nm_id,
-                COALESCE(o.subject, p.subject) AS subject, p.cost_price AS p_cost, p.commission_pct AS p_commission,
+                COALESCE(o.subject, p.subject) AS subject, COALESCE(ps.cost_price, p.cost_price) AS p_cost, p.commission_pct AS p_commission,
                 p.subject_id AS p_subject_id, p.volume_l AS p_volume
             FROM orders o LEFT JOIN products p ON p.store_id = o.store_id AND p.nm_id = o.nm_id
+            LEFT JOIN product_sizes ps ON ps.store_id = o.store_id AND ps.barcode = o.barcode
             WHERE $where", $params);
         $t = ['orders' => 0.0, 'buyout' => 0.0, 'loss' => 0.0, 'commission' => 0.0, 'logistics' => 0.0, 'no_cost' => 0, 'no_cost_items' => 0];
         $noCostNm = [];

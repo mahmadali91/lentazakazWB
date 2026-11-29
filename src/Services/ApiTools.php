@@ -239,6 +239,15 @@ final class ApiTools
                 (SELECT ROUND(AVG(o.seller_price), 2) FROM orders o WHERE o.store_id = p.store_id AND o.nm_id = p.nm_id AND o.order_created_at >= :since2) avg_price_30d
             FROM products p LEFT JOIN wb_commissions c ON c.store_id = p.store_id AND c.subject_id = p.subject_id
             WHERE $where ORDER BY orders_30d DESC, p.nm_id DESC LIMIT $limit", $params + ['since2' => $params['since']]);
+        // Себестоимость по размерам (если у размера своя — она важнее cost_price товара)
+        $sizes = Sizes::forProducts($storeIds);
+        foreach ($rows as &$r) {
+            $list = $sizes[$r['store_id'] . ':' . $r['nm_id']] ?? [];
+            if (count($list) > 1) {
+                $r['sizes'] = array_map(static fn($s) => ['barcode' => $s['barcode'], 'size' => $s['ts_name'], 'cost_price' => $s['cost_price'] !== null ? (float) $s['cost_price'] : null], $list);
+            }
+        }
+        unset($r);
         return ['count' => count($rows), 'products' => array_map([self::class, 'typed'], $rows)];
     }
 

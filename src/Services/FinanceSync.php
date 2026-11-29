@@ -174,6 +174,7 @@ final class FinanceSync
             DB::exec('INSERT IGNORE INTO products (store_id, nm_id, vendor_code, brand, subject, title, updated_at)
                 SELECT store_id, nm_id, MAX(vendor_code), LEFT(MAX(brand), 120), LEFT(MAX(subject), 120), MAX(title), NOW() FROM wb_report_rows
                 WHERE store_id = ? AND report_id = ? AND nm_id IS NOT NULL GROUP BY store_id, nm_id', [$storeId, $rep['report_id']]);
+            Sizes::fromReport($storeId, (int) $rep['report_id']);
         }
         DB::exec('UPDATE wb_reports SET rows_loaded = rows_loaded + ?, rrd_cursor = ?, detail_done = ?, loaded_at = IF(?, NOW(), loaded_at) WHERE store_id = ? AND report_id = ?',
             [$n, $last, $done ? 1 : 0, $done ? 1 : 0, $storeId, $rep['report_id']]);

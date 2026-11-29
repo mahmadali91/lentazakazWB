@@ -9,7 +9,7 @@ namespace App\Core;
  */
 final class Migrator
 {
-    public const VERSION = 22;
+    public const VERSION = 23;
 
     private const AD_PAYMENTS_DDL = "CREATE TABLE IF NOT EXISTS wb_ad_payments (
         store_id    INT UNSIGNED NOT NULL,
@@ -23,6 +23,18 @@ final class Migrator
         PRIMARY KEY (store_id, payment_id),
         KEY idx_adpay_day (store_id, day),
         CONSTRAINT fk_adpay_store FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+
+    private const SIZES_DDL = "CREATE TABLE IF NOT EXISTS product_sizes (
+        store_id   INT UNSIGNED NOT NULL,
+        barcode    VARCHAR(64) NOT NULL,
+        nm_id      BIGINT NOT NULL,
+        ts_name    VARCHAR(60) NULL,
+        cost_price DECIMAL(12,2) NULL,
+        updated_at DATETIME NOT NULL,
+        PRIMARY KEY (store_id, barcode),
+        KEY idx_ps_nm (store_id, nm_id),
+        CONSTRAINT fk_ps_store FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
 
     private const STORE_CLIENTS_DDL = "CREATE TABLE IF NOT EXISTS store_clients (
@@ -111,6 +123,16 @@ final class Migrator
                 // Пересчёт сумм в рубли по курсу ЦБ: настройка кабинета и кэш курсов
                 self::addColumn('users', 'show_rub', 'TINYINT(1) NOT NULL DEFAULT 0');
                 self::run(self::FX_DDL);
+            }
+            if ($version < 23) {
+                // Себестоимость по размерам (баркодам): у разных размеров одного товара она бывает разной
+                self::run(self::SIZES_DDL);
+                self::run("INSERT IGNORE INTO product_sizes (store_id, barcode, nm_id, ts_name, updated_at)
+                    SELECT store_id, barcode, MAX(nm_id), LEFT(MAX(ts_name), 60), NOW() FROM wb_report_rows
+                    WHERE barcode IS NOT NULL AND barcode <> '' AND nm_id IS NOT NULL GROUP BY store_id, barcode");
+                self::run("INSERT IGNORE INTO product_sizes (store_id, barcode, nm_id, ts_name, updated_at)
+                    SELECT store_id, LEFT(barcode, 64), MAX(nm_id), LEFT(MAX(tech_size), 60), NOW() FROM orders
+                    WHERE barcode IS NOT NULL AND barcode <> '' AND nm_id IS NOT NULL GROUP BY store_id, barcode");
             }
             if ($version < 22) {
                 // Доступ клиента к отдельному магазину кабинета (агентства) по email: приглашение, подтверждение письмом

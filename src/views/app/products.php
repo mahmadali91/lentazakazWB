@@ -48,6 +48,8 @@ $countryNames = ['RU' => 'Россия', 'KG' => 'Кыргызстан', 'KZ' =>
                 $key = (int) $p['store_id'] . '_' . (int) $p['nm_id'];
                 $c = $p['calc'];
                 $title = $p['title'] ?: trim(($p['subject'] ?? '') . ' ' . ($p['brand'] ?? '')) ?: 'Товар ' . $p['nm_id'];
+                $szList = $sizes[$p['store_id'] . ':' . $p['nm_id']] ?? []; $szMulti = count($szList) > 1;
+                $szOwn = count(array_filter($szList, static fn($s) => $s['cost_price'] !== null));
             ?>
               <tr>
                 <td style="min-width:230px">
@@ -83,13 +85,22 @@ $countryNames = ['RU' => 'Россия', 'KG' => 'Кыргызстан', 'KZ' =>
                   <?= $c ? money($c['logistics']) : '—' ?>
                   <?php if ($c): ?><div class="small muted src-note"><?= $p['volume_l'] !== null ? 'по формуле WB' : 'фикс.' ?></div><?php endif; ?>
                 </td>
-                <td><input type="text" inputmode="decimal" name="cost[<?= $key ?>]" value="<?= e($fmt($p['cost_price'])) ?>" placeholder="—" style="width:86px;padding:7px 10px" <?= $canEdit ? '' : 'disabled' ?>></td>
+                <td><input type="text" inputmode="decimal" name="cost[<?= $key ?>]" value="<?= e($fmt($p['cost_price'])) ?>" placeholder="—" style="width:86px;padding:7px 10px" <?= $canEdit ? '' : 'disabled' ?>>
+                  <?php if ($szMulti): ?><div><button type="button" class="link-btn size-toggle small" data-sizes="sz-<?= e($key) ?>" aria-expanded="<?= $szOwn ? 'true' : 'false' ?>">размеры (<?= count($szList) ?>)<?= $szOwn ? ' · ' . $szOwn . ' своих' : '' ?> ▾</button></div><?php endif; ?></td>
                 <td class="nowrap"
                   title="<?= $c && $c['profit'] !== null ? e('Цена ' . money($c['price']) . ' − комиссия ' . money($c['commission']) . ' − логистика ' . money($c['logistics']) . ' − налог ' . money($c['tax']) . ' − прочие ' . money($c['other']) . ' − себестоимость ' . money($c['cost'])) : '' ?>">
                   <?php if ($c && $c['profit'] !== null): ?><b style="color:<?= $c['profit'] >= 0 ? 'var(--ok)' : 'var(--bad)' ?>"><?= ($c['profit'] >= 0 ? '+' : '−') . money(abs($c['profit'])) ?></b>
                   <?php else: ?><span class="muted">—</span><?php endif; ?>
                 </td>
               </tr>
+              <?php if ($szMulti): foreach ($szList as $sz): ?>
+                <tr class="size-row sz-<?= e($key) ?><?= $szOwn ? '' : ' hidden' ?>">
+                  <td colspan="7"><div class="size-cell"><span class="size-name"><?= e($sz['ts_name'] !== null && $sz['ts_name'] !== '' ? $sz['ts_name'] : 'без размера') ?></span> <span class="muted small">ШК <?= e($sz['barcode']) ?></span></div></td>
+                  <td><input type="text" inputmode="decimal" name="scost[<?= (int) $p['store_id'] ?>_<?= e($sz['barcode']) ?>]" value="<?= e($fmt($sz['cost_price'])) ?>"
+                    placeholder="<?= $p['cost_price'] !== null ? e($fmt($p['cost_price'])) : 'как у товара' ?>" style="width:86px;padding:7px 10px" <?= $canEdit ? '' : 'disabled' ?>></td>
+                  <td></td>
+                </tr>
+              <?php endforeach; endif; ?>
             <?php endforeach; ?>
             </tbody>
           </table>
@@ -114,6 +125,9 @@ $countryNames = ['RU' => 'Россия', 'KG' => 'Кыргызстан', 'KZ' =>
                 'orders' => (int) $p['orders_30'], 'avg' => $p['avg_price'] !== null ? round((float) $p['avg_price']) : null,
                 'volume' => $p['volume_l'] !== null ? (float) $p['volume_l'] : null, 'volume_src' => $p['volume_src'], 'dims' => $p['dims'],
                 'cost' => $p['cost_price'] !== null ? (float) $p['cost_price'] : null,
+                'store_id' => (int) $p['store_id'],
+                'sizes' => count($sizes[$p['store_id'] . ':' . $p['nm_id']] ?? []) > 1 ? array_map(static fn($s) => ['bc' => $s['barcode'], 'name' => $s['ts_name'],
+                    'cost' => $s['cost_price'] !== null ? (float) $s['cost_price'] : null], $sizes[$p['store_id'] . ':' . $p['nm_id']]) : [],
                 'comm_manual' => $p['commission_pct'] !== null ? (float) $p['commission_pct'] : null,
                 'comm_auto' => $p['auto_comm'] ?? $settings['commission'],
                 'calc' => $c,
@@ -185,3 +199,13 @@ $countryNames = ['RU' => 'Россия', 'KG' => 'Кыргызстан', 'KZ' =>
     </div>
   </div>
 </div>
+<script>
+  // «размеры»: показать/скрыть себестоимость по размерам товара
+  document.querySelectorAll('.size-toggle').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var open = b.getAttribute('aria-expanded') !== 'true';
+      b.setAttribute('aria-expanded', open ? 'true' : 'false');
+      document.querySelectorAll('.' + b.getAttribute('data-sizes')).forEach(function (r) { r.classList.toggle('hidden', !open); });
+    });
+  });
+</script>

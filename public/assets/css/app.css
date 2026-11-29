@@ -747,3 +747,14 @@ html.side-min .sf-user { flex-direction: column; gap: 8px; padding-top: 0; borde
 .side-toggle svg { width: 15px; height: 15px; }
 html.side-min .side-head { display: flex; justify-content: center; }
 html.side-min .sidebar .logo { padding: 4px 0 18px; }
+/* Себестоимость по размерам */
+.size-toggle { margin-top: 4px; font-size: 13px; }
+.size-row td { background: var(--surface-2); border-top: 0; padding-top: 6px; padding-bottom: 6px; }
+.size-cell { padding-left: 58px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.size-name { font-weight: 600; }
+.size-hint { margin-top: 2px; }
+@media (max-width: 640px) { .size-cell { padding-left: 8px; } }
+.products-table .size-row td { padding-top: 4px; padding-bottom: 4px; }
+.p-sizes { display: flex; flex-direction: column; gap: 6px; }
+.p-size { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.p-size input { width: 110px; flex: none; }

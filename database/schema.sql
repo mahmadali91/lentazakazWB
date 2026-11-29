@@ -509,3 +509,16 @@ CREATE TABLE IF NOT EXISTS store_clients (
   CONSTRAINT fk_sc_owner FOREIGN KEY (owner_id) REFERENCES users (id) ON DELETE CASCADE,
   CONSTRAINT fk_sc_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Себестоимость по размерам (баркодам); пусто — себестоимость товара для всех размеров
+CREATE TABLE IF NOT EXISTS product_sizes (
+  store_id   INT UNSIGNED NOT NULL,
+  barcode    VARCHAR(64) NOT NULL,
+  nm_id      BIGINT NOT NULL,
+  ts_name    VARCHAR(60) NULL,
+  cost_price DECIMAL(12,2) NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (store_id, barcode),
+  KEY idx_ps_nm (store_id, nm_id),
+  CONSTRAINT fk_ps_store FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

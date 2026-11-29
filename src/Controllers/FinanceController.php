@@ -489,7 +489,30 @@ final class FinanceController
                 WHERE r.store_id IN ($in) AND r.nm_id IS NOT NULL AND r.date_from BETWEEN ? AND ?
                 GROUP BY r.store_id, r.nm_id, p.cost_price, p.photo, p.title ORDER BY (p.cost_price IS NULL) DESC, qty DESC", [$ctx['from'], $ctx['to']]);
         }
-        return $this->render('costs', $ctx, ['items' => $items]);
+        return $this->render('costs', $ctx, ['items' => $items, 'sizes' => $this->sizesWithQty($ctx['storeIds'], $ctx['from'], $ctx['to'])]);
+    }
+
+    /** Размеры товаров (баркоды) с себестоимостью и продажами за период: "store:nm" => [...]. */
+    private function sizesWithQty(array $storeIds, string $from, string $to): array
+    {
+        $sizes = \App\Services\Sizes::forProducts($storeIds);
+        if (!$sizes) {
+            return [];
+        }
+        $in = implode(',', array_map('intval', $storeIds));
+        $qty = [];
+        foreach (DB::all("SELECT store_id, barcode, SUM(CASE WHEN doc_type = 'Продажа' AND oper IN ('Продажа','Корректная продажа') THEN 1 WHEN doc_type = 'Возврат' AND oper = 'Возврат' THEN -1 ELSE 0 END) qty
+            FROM wb_report_rows WHERE store_id IN ($in) AND barcode IS NOT NULL AND barcode <> '' AND date_from BETWEEN ? AND ? GROUP BY store_id, barcode", [$from, $to]) as $r) {
+            $qty[$r['store_id'] . ':' . $r['barcode']] = (int) $r['qty'];
+        }
+        foreach ($sizes as &$list) {
+            foreach ($list as &$s) {
+                $s['qty'] = $qty[$s['store_id'] . ':' . $s['barcode']] ?? 0;
+            }
+            unset($s);
+        }
+        unset($list);
+        return $sizes;
     }
 
     public function saveCosts(): never
@@ -506,7 +529,9 @@ final class FinanceController
                 [(int) $m[1], (int) $m[2], $cost]);
             $n++;
         }
-        flash('success', 'Себестоимость сохранена (' . $n . ' ' . plural($n, 'товар', 'товара', 'товаров') . ').');
+        $ns = \App\Services\Sizes::save((array) ($_POST['scost'] ?? []), $ctx['activeIds']);
+        flash('success', 'Себестоимость сохранена (' . $n . ' ' . plural($n, 'товар', 'товара', 'товаров')
+            . ($ns ? ', размеров: ' . $ns : '') . ').');
         $this->back('costs');
     }
 

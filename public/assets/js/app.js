@@ -109,6 +109,11 @@
           '<input type="hidden" name="_csrf" value="' + lzEsc(csrf) + '"><input type="hidden" name="q" value="' + lzEsc(pcfg.q) + '"><input type="hidden" name="empty" value="' + lzEsc(pcfg.empty) + '">' +
           '<div><label>Себестоимость, ' + CUR + '</label><input type="text" inputmode="decimal" name="cost[' + p.key + ']" value="' + (p.cost !== null ? p.cost : '') + '" placeholder="—"></div>' +
           '<div><label>Комиссия, %</label><input type="text" inputmode="decimal" name="comm[' + p.key + ']" value="' + (p.comm_manual !== null ? p.comm_manual : '') + '" placeholder="' + p.comm_auto + ' (WB)"></div>' +
+          ((p.sizes || []).length ? '<div class="p-sizes" style="grid-column:1/-1"><label>Себестоимость по размерам <small class="muted">— пусто: как у товара</small></label>' +
+            p.sizes.map(function (s) {
+              return '<div class="p-size"><span><b>' + lzEsc(s.name || 'без размера') + '</b> <small class="muted">ШК ' + lzEsc(s.bc) + '</small></span>' +
+                '<input type="text" inputmode="decimal" name="scost[' + p.store_id + '_' + lzEsc(s.bc) + ']" value="' + (s.cost !== null ? s.cost : '') + '" placeholder="' + (p.cost !== null ? p.cost : '—') + '"></div>';
+            }).join('') + '</div>' : '') +
           '<button class="btn" style="grid-column:1/-1">Сохранить</button></form>';
       }
       html += '</div>';

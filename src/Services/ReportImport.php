@@ -136,6 +136,7 @@ final class ReportImport
             DB::exec('INSERT IGNORE INTO products (store_id, nm_id, vendor_code, brand, subject, title, updated_at)
                 SELECT store_id, nm_id, MAX(vendor_code), LEFT(MAX(brand), 120), LEFT(MAX(subject), 120), MAX(title), NOW() FROM wb_report_rows
                 WHERE store_id = ? AND report_id = ? AND nm_id IS NOT NULL GROUP BY store_id, nm_id', [$storeId, $reportId]);
+            Sizes::fromReport($storeId, $reportId);
             $pdo->commit();
         } catch (\Throwable $e) {
             $pdo->rollBack();
