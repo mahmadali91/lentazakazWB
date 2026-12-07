@@ -166,6 +166,12 @@ final class StoreController
     {
         Auth::requireOwner();
         $store = $this->own($id);
+        if ($store['marketplace'] === 'ozon') {
+            DB::exec('UPDATE stores SET fbs_next_at = NULL, fbs_high = NULL, fbo_next_at = NULL, fbo_high = NULL, returns_next_at = NULL, returns_high = NULL,
+                cards_next_at = NULL, prices_next_at = NULL, stocks_next_at = NULL, last_error = NULL WHERE id = ?', [$store['id']]);
+            flash('success', 'Перезагрузка отправлений, возвратов и товаров Ozon запущена. Это займёт несколько минут.');
+            redirect('/app/stores#store-' . (int) $store['id']);
+        }
         DB::exec('UPDATE stores SET feed_state = NULL, feed_next_at = NULL, mp_next_at = NULL, stats_cursor = NULL,
             stats_next_at = NULL, sales_cursor = NULL, sales_next_at = NULL, cards_next_at = NULL, last_error = NULL WHERE id = ?', [$store['id']]);
         flash('success', 'Полная перезагрузка заказов запущена. Это займёт несколько минут.');

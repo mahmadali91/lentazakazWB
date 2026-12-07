@@ -26,11 +26,13 @@ final class Cron
                 WHERE s.is_active = 1 AND u.is_blocked = 0
                 ORDER BY COALESCE(LEAST(
                     COALESCE(s.feed_next_at, \'1970-01-01\'), COALESCE(s.mp_next_at, \'1970-01-01\'),
-                    COALESCE(s.stats_next_at, \'1970-01-01\')), \'1970-01-01\')');
+                    COALESCE(s.stats_next_at, \'1970-01-01\'), COALESCE(s.fbs_next_at, \'1970-01-01\'),
+                    COALESCE(s.fbo_next_at, \'1970-01-01\')), \'1970-01-01\')');
 
             $allowed = [];
             foreach ($stores as $store) {
-                $plan = Plans::forUser($store);
+                // Тариф владельца: id — пользователя, а не магазина (от него зависят «пробный» и «оплачен ли тариф»)
+                $plan = Plans::forUser(['id' => (int) $store['user_id']] + $store);
                 // Магазины сверх лимита тарифа не синхронизируются
                 $allowed[$store['user_id']] ??= StoreService::activeIds((int) $store['user_id'], $plan);
                 if (!in_array((int) $store['id'], $allowed[$store['user_id']], true)) {
@@ -39,13 +41,12 @@ final class Cron
                 if (microtime(true) - $started > $budgetSeconds) {
                     break;
                 }
-                // Магазины Ozon синхронизируются своим сервисом (этап 2); WB-синхронизация — только для WB
-                if (($store['marketplace'] ?? 'wb') !== 'wb') {
-                    continue;
-                }
                 $t0 = microtime(true);
                 try {
-                    $report['detail'][$store['id']] = (new SyncService($store, $plan))->run();
+                    // Площадка магазина: WB — синхронизация WB, Ozon — своя (отправления, товары, начисления)
+                    $report['detail'][$store['id']] = ($store['marketplace'] ?? 'wb') === 'ozon'
+                        ? (new OzonSync($store, $plan))->run()
+                        : (new SyncService($store, $plan))->run();
                     $report['stores']++;
                 } catch (\Throwable $e) {
                     log_message('sync', "store {$store['id']}: " . $e->getMessage());
@@ -107,5 +108,6 @@ final class Cron
         DB::exec('DELETE FROM password_resets WHERE expires_at < ?', [now()]);
         // Заказы храним 120 дней
         DB::exec('DELETE FROM orders WHERE order_created_at < ?', [date('Y-m-d H:i:s', time() - 120 * 86400)]);
+        DB::exec('DELETE FROM oz_postings WHERE created_at < ?', [date('Y-m-d H:i:s', time() - 120 * 86400)]);
     }
 }

@@ -121,7 +121,7 @@ final class Telegram
             $byOwner[$r['user_id']][] = $r;
         }
         foreach ($byOwner as $ownerId => $list) {
-            $plan = Plans::forUser($list[0]);
+            $plan = Plans::forUser(['id' => (int) $ownerId] + $list[0]);
             // Получатели: владелец кабинета и его сотрудники с подключённым Telegram — каждый по своим магазинам
             // (клиент менеджера — только по магазинам, к которым у него есть доступ) и по выбранным для уведомлений
             // Каналы: Telegram и MAX (настройки событий и магазинов — общие)

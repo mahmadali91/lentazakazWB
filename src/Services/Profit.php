@@ -60,6 +60,11 @@ final class Profit
             $max = in_array($k, ['commission', 'tax', 'vat'], true) ? 100.0 : ($k === 'coef' ? 1000.0 : 1000000.0);
             $s[$k] = is_numeric($v) ? max(0.0, min($max, (float) $v)) : $default;
         }
+        // Настройки Ozon (ключ «ozon») не трогаем
+        $all = json_decode((string) DB::value('SELECT profit_settings FROM users WHERE id = ?', [$accountId]), true);
+        if (is_array($all) && isset($all['ozon'])) {
+            $s['ozon'] = $all['ozon'];
+        }
         DB::exec('UPDATE users SET profit_settings = ? WHERE id = ?', [json_encode($s), $accountId]);
     }
 

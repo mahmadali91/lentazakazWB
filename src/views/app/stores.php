@@ -117,7 +117,7 @@ $canAdd = count($stores) < (int) $plan['stores'];
           </form>
           <div class="row">
             <form method="post" action="/app/stores/<?= (int) $s['id'] ?>/toggle"><?= csrf_field() ?><button class="btn btn-ghost btn-sm"><?= (int) $s['is_active'] ? 'Приостановить' : 'Возобновить' ?></button></form>
-            <?php if (!$isOz): ?><form method="post" action="/app/stores/<?= (int) $s['id'] ?>/resync" data-confirm="Перезагрузить все заказы магазина из WB заново?"><?= csrf_field() ?><button class="btn btn-ghost btn-sm"><?= icon('refresh', 14) ?> Перезагрузить заказы</button></form><?php endif; ?>
+            <form method="post" action="/app/stores/<?= (int) $s['id'] ?>/resync" data-confirm="<?= $isOz ? 'Перезагрузить отправления, возвраты и товары из Ozon заново?' : 'Перезагрузить все заказы магазина из WB заново?' ?>"><?= csrf_field() ?><button class="btn btn-ghost btn-sm"><?= icon('refresh', 14) ?> Перезагрузить заказы</button></form>
             <form method="post" action="/app/stores/<?= (int) $s['id'] ?>/delete" data-confirm="Удалить магазин, его токен и все заказы? Это необратимо."><?= csrf_field() ?><button class="btn btn-danger btn-sm">Удалить</button></form>
           </div>
         </div>

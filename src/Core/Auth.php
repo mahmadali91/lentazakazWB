@@ -119,11 +119,11 @@ final class Auth
             }
         }
         // Клиент агентства: доступ к отдельным магазинам кабинета по email (действует, пока тариф владельца включает клиентов)
-        foreach (DB::all('SELECT sc.owner_id, NULL expires_at, u.email, u.name, u.plan_code, u.plan_expires_at, u.is_super, u.extra_stores,
+        foreach (DB::all('SELECT sc.owner_id, u.id, NULL expires_at, u.email, u.name, u.plan_code, u.plan_expires_at, u.is_super, u.extra_stores,
                 GROUP_CONCAT(sc.store_id ORDER BY sc.store_id) store_ids
             FROM store_clients sc JOIN users u ON u.id = sc.owner_id
             WHERE sc.user_id = ? AND sc.confirmed_at IS NOT NULL AND u.is_blocked = 0
-            GROUP BY sc.owner_id, u.email, u.name, u.plan_code, u.plan_expires_at, u.is_super, u.extra_stores ORDER BY u.name, u.email', [$uid]) as $g) {
+            GROUP BY sc.owner_id, u.id, u.email, u.name, u.plan_code, u.plan_expires_at, u.is_super, u.extra_stores ORDER BY u.name, u.email', [$uid]) as $g) {
             $oid = (int) $g['owner_id'];
             if (isset($rows[$oid]) || (int) (\App\Services\Plans::forUser($g)['team'] ?? 0) <= 0) {
                 continue;
