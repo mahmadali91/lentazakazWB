@@ -21,13 +21,18 @@ final class AccountController
     public function switch(): never
     {
         Auth::require();
-        [$id, $store] = array_map('intval', explode(':', (string) input('account', '0')) + [1 => -1]);
-        if (!Auth::switchAccount($id)) {
+        // «кабинет:магазин» или «кабинет:all:wb|ozon» (все магазины площадки); старый формат — «кабинет:0»
+        [$id, $sel] = explode(':', (string) input('account', '0'), 2) + [1 => null];
+        if (!Auth::switchAccount((int) $id)) {
             flash('error', 'Доступ к этому кабинету закрыт или истёк.');
             redirect('/app');
         }
-        if ($store >= 0) {
-            $_SESSION['store'] = $store ?: 'all';
+        if ($sel !== null && preg_match('/^all:(wb|ozon)$/', $sel)) {
+            $_SESSION['store'] = $sel;
+        } elseif ($sel !== null && ctype_digit($sel) && (int) $sel > 0) {
+            $_SESSION['store'] = (int) $sel;
+        } elseif ($sel === '0') {
+            $_SESSION['store'] = 'all:wb';
         } else {
             unset($_SESSION['store']);
         }

@@ -428,3 +428,63 @@ function client_code(int $id): string
 {
     return str_pad((string) $id, 6, '0', STR_PAD_LEFT);
 }
+
+// ---------------------------------------------------------------- Ozon
+
+/** Дата из API Ozon (RFC3339, UTC) → локальное время сервера; «0001-01-01» — пусто. */
+function oz_time(?string $value): ?string
+{
+    if (!$value || str_starts_with($value, '0001-01-01')) {
+        return null;
+    }
+    try {
+        $dt = new DateTime($value);
+        $dt->setTimezone(new DateTimeZone(date_default_timezone_get()));
+        return $dt->format('Y-m-d H:i:s');
+    } catch (Throwable) {
+        return null;
+    }
+}
+
+/** Схемы Ozon: FBO (склад Ozon), FBS (свой склад + доставка Ozon), rFBS (доставка продавца), FBP и кроссбордер. */
+function oz_scheme_label(?string $scheme): string
+{
+    $s = strtoupper((string) $scheme);
+    return [
+        'FBO'          => 'FBO · склад Ozon',
+        'FBS'          => 'FBS · свой склад',
+        'RFBS'         => 'rFBS · доставка продавца',
+        'FBP'          => 'FBP · склад партнёра',
+        'CROSSBORDER'  => 'Кроссбордер',
+        'FBOECONOMY'   => 'FBO Эконом',
+        'FBSECONOMY'   => 'FBS Эконом',
+    ][$s] ?? ($s !== '' ? $s : '—');
+}
+
+/** Статусы отправления Ozon. */
+function oz_status_label(?string $status): string
+{
+    return [
+        'awaiting_packaging' => 'Ожидает упаковки',
+        'awaiting_deliver'   => 'Ожидает отгрузки',
+        'awaiting_approve'   => 'Ожидает подтверждения',
+        'delivering'         => 'Доставляется',
+        'delivered'          => 'Доставлено',
+        'cancelled'          => 'Отменено',
+        'cancelled_from_split_pending' => 'Отменено',
+        'returned'           => 'Возврат',
+        'created'            => 'Создано',
+    ][$status ?? ''] ?? (string) $status;
+}
+
+/** Типы возвратов Ozon. */
+function oz_return_type_label(?string $type): string
+{
+    return [
+        'Cancellation'  => 'Отмена до вручения',
+        'FullReturn'    => 'Полный отказ',
+        'PartialReturn' => 'Частичный отказ',
+        'ClientReturn'  => 'Клиентский возврат',
+        'Unknown'       => 'Технический возврат',
+    ][$type ?? ''] ?? (string) $type;
+}

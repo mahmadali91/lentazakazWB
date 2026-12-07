@@ -9,7 +9,7 @@ namespace App\Core;
  */
 final class Migrator
 {
-    public const VERSION = 23;
+    public const VERSION = 24;
 
     private const AD_PAYMENTS_DDL = "CREATE TABLE IF NOT EXISTS wb_ad_payments (
         store_id    INT UNSIGNED NOT NULL,
@@ -24,6 +24,253 @@ final class Migrator
         KEY idx_adpay_day (store_id, day),
         CONSTRAINT fk_adpay_store FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+
+    /** Таблицы Ozon (stores.marketplace = 'ozon'), из проекта oz.linkoz.ru с префиксом oz_. */
+    private const OZON_DDL = [
+        'oz_postings' => "CREATE TABLE IF NOT EXISTS oz_postings (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  store_id        INT UNSIGNED NOT NULL,
+  posting_number  VARCHAR(64) NOT NULL,
+  order_number    VARCHAR(64) NULL,
+  order_id        BIGINT NULL,
+  scheme          VARCHAR(16) NOT NULL DEFAULT 'FBS',
+  status          VARCHAR(24) NOT NULL DEFAULT 'awaiting_packaging',
+  substatus       VARCHAR(48) NULL,
+  cancel_reason   VARCHAR(255) NULL,
+  currency        VARCHAR(8) NULL,
+  created_at      DATETIME NOT NULL,
+  in_process_at   DATETIME NULL,
+  shipment_date   DATETIME NULL,
+  delivering_date DATETIME NULL,
+  status_at       DATETIME NULL,
+  warehouse       VARCHAR(160) NULL,
+  delivery_type   VARCHAR(64) NULL,
+  city            VARCHAR(160) NULL,
+  region          VARCHAR(160) NULL,
+  is_b2b          TINYINT(1) NOT NULL DEFAULT 0,
+  is_premium      TINYINT(1) NOT NULL DEFAULT 0,
+  is_express      TINYINT(1) NOT NULL DEFAULT 0,
+  total_price     DECIMAL(12,2) NULL,
+  items_count     INT NOT NULL DEFAULT 0,
+  first_seen_at   DATETIME NOT NULL,
+  notified_status VARCHAR(24) NULL,
+  row_updated_at  TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_oz_postings_number (store_id, posting_number),
+  KEY idx_oz_postings_created (store_id, created_at),
+  KEY idx_oz_postings_status_at (store_id, status_at),
+  KEY idx_oz_postings_updated (store_id, row_updated_at),
+  KEY idx_oz_postings_status (status, first_seen_at),
+  CONSTRAINT oz_fk_postings_store FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        'oz_posting_items' => "CREATE TABLE IF NOT EXISTS oz_posting_items (
+  store_id    INT UNSIGNED NOT NULL,
+  posting_id  BIGINT UNSIGNED NOT NULL,
+  sku         BIGINT NOT NULL,
+  offer_id    VARCHAR(120) NULL,
+  name        VARCHAR(255) NULL,
+  quantity    INT NOT NULL DEFAULT 1,
+  price       DECIMAL(12,2) NULL,
+  currency    VARCHAR(8) NULL,
+  PRIMARY KEY (store_id, posting_id, sku),
+  KEY idx_oz_pi_sku (store_id, sku),
+  CONSTRAINT oz_fk_pi_posting FOREIGN KEY (posting_id) REFERENCES oz_postings (id) ON DELETE CASCADE,
+  CONSTRAINT oz_fk_pi_store FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        'oz_products' => "CREATE TABLE IF NOT EXISTS oz_products (
+  store_id           INT UNSIGNED NOT NULL,
+  sku                BIGINT NOT NULL,
+  product_id         BIGINT NULL,
+  offer_id           VARCHAR(120) NULL,
+  name               VARCHAR(255) NULL,
+  category           VARCHAR(255) NULL,
+  brand              VARCHAR(160) NULL,
+  image              VARCHAR(500) NULL,
+  volume_l           DECIMAL(10,3) NULL,
+  dims               VARCHAR(40) NULL,
+  weight_g           INT NULL,
+  cost_price         DECIMAL(12,2) NULL,
+  price              DECIMAL(12,2) NULL,
+  old_price          DECIMAL(12,2) NULL,
+  min_price          DECIMAL(12,2) NULL,
+  marketing_price    DECIMAL(12,2) NULL,
+  net_price          DECIMAL(12,2) NULL,
+  vat                DECIMAL(5,2) NULL,
+  commission_fbo     DECIMAL(6,2) NULL,
+  commission_fbs     DECIMAL(6,2) NULL,
+  commission_rfbs    DECIMAL(6,2) NULL,
+  commission_fbp     DECIMAL(6,2) NULL,
+  acquiring          DECIMAL(6,2) NULL,
+  last_mile_fbo      DECIMAL(10,2) NULL,
+  last_mile_fbs      DECIMAL(10,2) NULL,
+  direct_flow_fbo    DECIMAL(10,2) NULL,
+  direct_flow_fbs    DECIMAL(10,2) NULL,
+  return_flow_fbo    DECIMAL(10,2) NULL,
+  return_flow_fbs    DECIMAL(10,2) NULL,
+  first_mile_fbs     DECIMAL(10,2) NULL,
+  price_index        VARCHAR(16) NULL,
+  competitor_price   DECIMAL(12,2) NULL,
+  stock_fbo          INT NULL,
+  stock_fbs          INT NULL,
+  stock_rfbs         INT NULL,
+  stock_total        INT NULL,
+  stock_at           DATETIME NULL,
+  updated_at         DATETIME NOT NULL,
+  PRIMARY KEY (store_id, sku),
+  KEY idx_oz_products_offer (store_id, offer_id),
+  CONSTRAINT oz_fk_products_store FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        'oz_returns' => "CREATE TABLE IF NOT EXISTS oz_returns (
+  id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  store_id       INT UNSIGNED NOT NULL,
+  return_id      VARCHAR(64) NOT NULL,
+  posting_number VARCHAR(64) NULL,
+  order_number   VARCHAR(64) NULL,
+  sku            BIGINT NULL,
+  offer_id       VARCHAR(120) NULL,
+  name           VARCHAR(255) NULL,
+  quantity       INT NOT NULL DEFAULT 1,
+  price          DECIMAL(12,2) NULL,
+  status         VARCHAR(32) NULL,
+  return_type    VARCHAR(32) NULL,
+  scheme         VARCHAR(16) NULL,
+  created_at     DATETIME NULL,
+  status_at      DATETIME NULL,
+  updated_at     DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_oz_returns_id (store_id, return_id),
+  KEY idx_oz_returns_created (store_id, created_at),
+  CONSTRAINT oz_fk_returns_store FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        'oz_accrual_types' => "CREATE TABLE IF NOT EXISTS oz_accrual_types (
+  store_id    INT UNSIGNED NOT NULL,
+  type_id     INT NOT NULL,
+  name        VARCHAR(160) NOT NULL,
+  description VARCHAR(500) NULL,
+  updated_at  DATETIME NOT NULL,
+  PRIMARY KEY (store_id, type_id),
+  CONSTRAINT oz_fk_fat_store FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        'oz_accruals' => "CREATE TABLE IF NOT EXISTS oz_accruals (
+  id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  store_id       INT UNSIGNED NOT NULL,
+  accrual_id     BIGINT NOT NULL DEFAULT 0,
+  day            DATE NOT NULL,
+  kind           VARCHAR(16) NOT NULL DEFAULT 'fee',
+  posting_number VARCHAR(64) NULL,
+  sku            BIGINT NULL,
+  type_id        INT NULL,
+  type_name      VARCHAR(160) NULL,
+  amount         DECIMAL(14,2) NOT NULL DEFAULT 0,
+  currency       VARCHAR(8) NULL,
+  sale_amount    DECIMAL(14,2) NOT NULL DEFAULT 0,
+  sale_price     DECIMAL(14,2) NOT NULL DEFAULT 0,
+  seller_price   DECIMAL(14,2) NOT NULL DEFAULT 0,
+  commission     DECIMAL(14,2) NOT NULL DEFAULT 0,
+  sale_commission DECIMAL(14,2) NOT NULL DEFAULT 0,
+  bonus          DECIMAL(14,2) NOT NULL DEFAULT 0,
+  coinvestment   DECIMAL(14,2) NOT NULL DEFAULT 0,
+  delivery       DECIMAL(14,2) NOT NULL DEFAULT 0,
+  qty            INT NOT NULL DEFAULT 0,
+  delivery_schema VARCHAR(16) NULL,
+  source         VARCHAR(12) NOT NULL DEFAULT 'accrual',
+  accr_key       CHAR(32) NOT NULL,
+  created_at     DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_oz_accr (store_id, accr_key),
+  KEY idx_oz_accr_day (store_id, day),
+  KEY idx_oz_accr_sku (store_id, sku),
+  KEY idx_oz_accr_type (store_id, type_id),
+  KEY idx_oz_accr_posting (store_id, posting_number),
+  CONSTRAINT oz_fk_accr_store FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        'oz_realization' => "CREATE TABLE IF NOT EXISTS oz_realization (
+  store_id         INT UNSIGNED NOT NULL,
+  month            CHAR(7) NOT NULL,
+  row_no       INT NOT NULL DEFAULT 0,
+  posting_number   VARCHAR(64) NOT NULL DEFAULT '',
+  sku              BIGINT NOT NULL DEFAULT 0,
+  offer_id         VARCHAR(120) NULL,
+  name             VARCHAR(255) NULL,
+  barcode          VARCHAR(64) NULL,
+  order_date       DATE NULL,
+  seller_price     DECIMAL(12,2) NULL,
+  commission_ratio DECIMAL(8,4) NULL,
+  sales_qty        INT NOT NULL DEFAULT 0,
+  sales_price      DECIMAL(14,2) NOT NULL DEFAULT 0,
+  sales_total      DECIMAL(14,2) NOT NULL DEFAULT 0,
+  sales_commission DECIMAL(14,2) NOT NULL DEFAULT 0,
+  sales_bonus      DECIMAL(14,2) NOT NULL DEFAULT 0,
+  sales_stars      DECIMAL(14,2) NOT NULL DEFAULT 0,
+  sales_comp       DECIMAL(14,2) NOT NULL DEFAULT 0,
+  delivery_qty     INT NOT NULL DEFAULT 0,
+  delivery_total   DECIMAL(14,2) NOT NULL DEFAULT 0,
+  delivery_comm    DECIMAL(14,2) NOT NULL DEFAULT 0,
+  return_qty       INT NOT NULL DEFAULT 0,
+  return_total     DECIMAL(14,2) NOT NULL DEFAULT 0,
+  return_comm      DECIMAL(14,2) NOT NULL DEFAULT 0,
+  return_bonus     DECIMAL(14,2) NOT NULL DEFAULT 0,
+  raw              JSON NULL,
+  updated_at       DATETIME NOT NULL,
+  PRIMARY KEY (store_id, month, posting_number, sku, row_no),
+  KEY idx_oz_real_month (store_id, month),
+  KEY idx_oz_real_sku (store_id, sku),
+  CONSTRAINT oz_fk_real_store FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        'oz_transactions' => "CREATE TABLE IF NOT EXISTS oz_transactions (
+  store_id            INT UNSIGNED NOT NULL,
+  operation_id        BIGINT NOT NULL,
+  operation_date      DATE NOT NULL,
+  operation_type      VARCHAR(80) NULL,
+  operation_type_name VARCHAR(160) NULL,
+  type                VARCHAR(20) NULL,
+  amount              DECIMAL(14,2) NOT NULL DEFAULT 0,
+  accruals_for_sale   DECIMAL(14,2) NOT NULL DEFAULT 0,
+  sale_commission     DECIMAL(14,2) NOT NULL DEFAULT 0,
+  delivery_charge     DECIMAL(14,2) NOT NULL DEFAULT 0,
+  return_delivery     DECIMAL(14,2) NOT NULL DEFAULT 0,
+  posting_number      VARCHAR(64) NULL,
+  scheme              VARCHAR(16) NULL,
+  items               JSON NULL,
+  services            JSON NULL,
+  updated_at          DATETIME NOT NULL,
+  PRIMARY KEY (store_id, operation_id),
+  KEY idx_oz_ft_date (store_id, operation_date),
+  CONSTRAINT oz_fk_ft_store FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        'oz_ads' => "CREATE TABLE IF NOT EXISTS oz_ads (
+  store_id      INT UNSIGNED NOT NULL,
+  day           DATE NOT NULL,
+  campaign_id   VARCHAR(32) NOT NULL DEFAULT '',
+  campaign_name VARCHAR(255) NULL,
+  sku           BIGINT NOT NULL DEFAULT 0,
+  spend         DECIMAL(12,2) NOT NULL DEFAULT 0,
+  views         INT NOT NULL DEFAULT 0,
+  clicks        INT NOT NULL DEFAULT 0,
+  orders        INT NOT NULL DEFAULT 0,
+  revenue       DECIMAL(12,2) NOT NULL DEFAULT 0,
+  updated_at    DATETIME NOT NULL,
+  PRIMARY KEY (store_id, day, campaign_id, sku),
+  KEY idx_oz_ads_day (store_id, day),
+  KEY idx_oz_ads_sku (store_id, sku),
+  CONSTRAINT oz_fk_ads_store FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        'oz_reports' => "CREATE TABLE IF NOT EXISTS oz_reports (
+  store_id    INT UNSIGNED NOT NULL,
+  code        VARCHAR(120) NOT NULL,
+  report_type VARCHAR(64) NOT NULL,
+  period_from DATE NULL,
+  period_to   DATE NULL,
+  state       VARCHAR(20) NOT NULL DEFAULT 'new',
+  file_url    VARCHAR(1000) NULL,
+  rows_count  INT NOT NULL DEFAULT 0,
+  created_at  DATETIME NOT NULL,
+  updated_at  DATETIME NOT NULL,
+  PRIMARY KEY (store_id, code),
+  KEY idx_oz_frep_type (store_id, report_type),
+  CONSTRAINT oz_fk_frep_store FOREIGN KEY (store_id) REFERENCES stores (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    ];
 
     private const SIZES_DDL = "CREATE TABLE IF NOT EXISTS product_sizes (
         store_id   INT UNSIGNED NOT NULL,
@@ -123,6 +370,45 @@ final class Migrator
                 // Пересчёт сумм в рубли по курсу ЦБ: настройка кабинета и кэш курсов
                 self::addColumn('users', 'show_rub', 'TINYINT(1) NOT NULL DEFAULT 0');
                 self::run(self::FX_DDL);
+            }
+            if ($version < 24) {
+                // Ozon: площадка магазина, ключи и курсоры синхронизации Ozon, таблицы oz_*; название сервиса
+                self::addColumn('stores', 'marketplace', "VARCHAR(8) NOT NULL DEFAULT 'wb' AFTER user_id");
+                self::addColumn('stores', 'client_id', "VARCHAR(32) NOT NULL DEFAULT '' AFTER marketplace");
+                self::addColumn('stores', 'roles', "TEXT NULL AFTER scopes");
+                self::addColumn('stores', 'is_premium', "TINYINT(1) NOT NULL DEFAULT 0 AFTER roles");
+                self::addColumn('stores', 'fin_currency', "VARCHAR(8) NULL AFTER currency");
+                self::addColumn('stores', 'fbs_next_at', "DATETIME NULL");
+                self::addColumn('stores', 'fbs_ok_at', "DATETIME NULL");
+                self::addColumn('stores', 'fbs_high', "DATETIME NULL");
+                self::addColumn('stores', 'fbs_state', "TEXT NULL");
+                self::addColumn('stores', 'fbo_next_at', "DATETIME NULL");
+                self::addColumn('stores', 'fbo_ok_at', "DATETIME NULL");
+                self::addColumn('stores', 'fbo_high', "DATETIME NULL");
+                self::addColumn('stores', 'fbo_state', "TEXT NULL");
+                self::addColumn('stores', 'returns_next_at', "DATETIME NULL");
+                self::addColumn('stores', 'returns_ok_at', "DATETIME NULL");
+                self::addColumn('stores', 'returns_high', "DATETIME NULL");
+                self::addColumn('stores', 'cards_ok_at', "DATETIME NULL");
+                self::addColumn('stores', 'prices_next_at', "DATETIME NULL");
+                self::addColumn('stores', 'prices_ok_at', "DATETIME NULL");
+                self::addColumn('stores', 'stocks_next_at', "DATETIME NULL");
+                self::addColumn('stores', 'stocks_ok_at', "DATETIME NULL");
+                self::addColumn('stores', 'real_next_at', "DATETIME NULL");
+                self::addColumn('stores', 'real_ok_at', "DATETIME NULL");
+                self::addColumn('stores', 'real_state', "TEXT NULL");
+                self::addColumn('stores', 'accr_next_at', "DATETIME NULL");
+                self::addColumn('stores', 'accr_ok_at', "DATETIME NULL");
+                self::addColumn('stores', 'accr_state', "TEXT NULL");
+                self::addColumn('stores', 'perf_client_id', "VARCHAR(190) NULL");
+                self::addColumn('stores', 'perf_secret_enc', "TEXT NULL");
+                self::addColumn('stores', 'perf_token', "TEXT NULL");
+                self::addColumn('stores', 'perf_token_exp', "DATETIME NULL");
+                self::run('ALTER TABLE stores ADD KEY idx_stores_mp (user_id, marketplace)');
+                foreach (self::OZON_DDL as $ddl) {
+                    self::run($ddl);
+                }
+                DB::exec("INSERT IGNORE INTO settings (name, value) VALUES ('cfg.app.name', 'Аналитика маркетплейсов'), ('cfg.mail.from_name', 'Аналитика маркетплейсов')");
             }
             if ($version < 23) {
                 // Себестоимость по размерам (баркодам): у разных размеров одного товара она бывает разной

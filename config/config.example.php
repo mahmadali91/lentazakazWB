@@ -5,7 +5,7 @@
  */
 return [
     'app' => [
-        'name'          => 'Лента заказов WB',
+        'name'          => 'Аналитика маркетплейсов',
         'url'           => 'https://wb.linkoz.ru',     // без слеша на конце
         'key'           => '',                            // base64 от 32 случайных байт; шифрует токены WB — не меняйте после запуска!
         'debug'         => false,
@@ -28,7 +28,7 @@ return [
 
     'mail' => [
         'from'      => 'noreply@linkoz.ru',
-        'from_name' => 'Лента заказов WB',
+        'from_name' => 'Аналитика маркетплейсов',
     ],
 
     // Уведомления в Telegram: создайте бота у @BotFather и впишите токен и имя (без @)
@@ -61,6 +61,15 @@ return [
             'content'     => 'https://content-api.wildberries.ru',
             'finance'     => 'https://finance-api.wildberries.ru',
             'advert'      => 'https://advert-api.wildberries.ru',
+        ],
+    ],
+
+    // Адреса API Ozon (менять не нужно; для тестов можно указать мок — tools/mock-ozon.php)
+    'ozon' => [
+        'timeout' => 40,
+        'hosts'   => [
+            'seller'      => 'https://api-seller.ozon.ru',
+            'performance' => 'https://api-performance.ozon.ru',
         ],
     ],
 ];

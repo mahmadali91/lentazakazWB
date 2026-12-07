@@ -18,7 +18,7 @@ final class FeedController
      */
     public static function filters(array $account, array $plan): array
     {
-        $activeIds = StoreService::visibleIds((int) $account['id'], $plan);
+        $activeIds = StoreService::visibleIds((int) $account['id'], $plan, null, 'wb');
         // Текущий магазин из переключателя кабинетов (?store= тоже переключает)
         $storeIds = StoreService::pick($activeIds);
         $storeId = count($storeIds) === 1 && count($activeIds) > 1 ? $storeIds[0] : 0;
@@ -70,11 +70,14 @@ final class FeedController
 
     public function index(): string
     {
+        if ($oz = OzonController::maybe('feed')) {
+            return $oz;
+        }
         $user = Auth::require();
         $account = Auth::account();
         $plan = Plans::forUser($account);
         [$storeIds, $f] = self::filters($account, $plan);
-        $activeIds = StoreService::visibleIds((int) $account['id'], $plan);
+        $activeIds = StoreService::visibleIds((int) $account['id'], $plan, null, 'wb');
         $access = StoreService::memberAccess($user);
         $stores = array_values(array_filter(StoreService::forUser((int) $account['id']), static fn($s) => $access === null || in_array((int) $s['id'], $access, true)));
         $fxOn = fx_feed($account, $activeIds);

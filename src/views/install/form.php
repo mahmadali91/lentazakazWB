@@ -26,7 +26,7 @@
     <form method="post" action="/install">
       <?= csrf_field() ?>
       <div class="field"><label>Адрес сайта</label><input type="url" name="app_url" value="<?= e($url) ?>" required><div class="hint">С https://, без слеша на конце</div></div>
-      <div class="field"><label>Название сервиса</label><input type="text" name="app_name" value="<?= e($_POST['app_name'] ?? 'Лента заказов WB') ?>"></div>
+      <div class="field"><label>Название сервиса</label><input type="text" name="app_name" value="<?= e($_POST['app_name'] ?? 'Аналитика маркетплейсов') ?>"></div>
       <div class="row" style="align-items:flex-start">
         <div class="field grow"><label>Хост БД</label><input type="text" name="db_host" value="<?= e($_POST['db_host'] ?? 'localhost') ?>" required></div>
         <div class="field" style="width:110px"><label>Порт</label><input type="number" name="db_port" value="<?= e($_POST['db_port'] ?? '3306') ?>"></div>

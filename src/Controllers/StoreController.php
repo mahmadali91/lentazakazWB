@@ -44,8 +44,20 @@ final class StoreController
                 . ($canBuy ? 'Добавьте магазин к тарифу — ' . rub($plan['store_price']) . ' в месяц.' : 'Перейдите на тариф выше.'));
             redirect('/app/billing' . ($canBuy ? '#add-store' : ''));
         }
+        $ozon = (string) input('marketplace', 'wb') === 'ozon';
+        if ($ozon && !StoreService::ozonAllowed($user)) {
+            flash('error', 'Подключение магазинов Ozon скоро откроется.');
+            redirect('/app/stores');
+        }
         try {
-            StoreService::create((int) $user['id'], (string) input('name', ''), (string) ($_POST['token'] ?? ''), StoreService::financeInput($_POST));
+            if ($ozon) {
+                $id = \App\Services\OzonStores::create((int) $user['id'], (string) input('name', ''), (string) input('client_id', ''), (string) ($_POST['api_key'] ?? ''), StoreService::financeInput($_POST));
+                $_SESSION['store'] = $id;
+                flash('success', 'Магазин Ozon подключён! Данные начнут загружаться в ближайшие минуты.');
+                redirect('/app');
+            }
+            $id = StoreService::create((int) $user['id'], (string) input('name', ''), (string) ($_POST['token'] ?? ''), StoreService::financeInput($_POST));
+            $_SESSION['store'] = $id;
             flash('success', 'Магазин подключён! Первые заказы появятся в ленте в течение 5 минут.');
             redirect('/app');
         } catch (\InvalidArgumentException $e) {
@@ -70,6 +82,11 @@ final class StoreController
         Auth::requireOwner();
         $store = $this->own($id);
         try {
+            if ($store['marketplace'] === 'ozon') {
+                \App\Services\OzonStores::updateKeys($store, (string) input('client_id', $store['client_id']), (string) ($_POST['api_key'] ?? ''));
+                flash('success', 'Ключ Ozon обновлён и проверен.');
+                redirect('/app/stores#store-' . (int) $store['id']);
+            }
             StoreService::updateToken($store, (string) ($_POST['token'] ?? ''));
             flash('success', 'Токен обновлён и проверен.');
         } catch (\InvalidArgumentException $e) {

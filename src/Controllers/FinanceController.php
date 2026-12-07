@@ -39,7 +39,7 @@ final class FinanceController
         $user = Auth::require();
         $account = Auth::account();
         $plan = Plans::forUser($account);
-        $active = StoreService::visibleIds((int) $account['id'], $plan);
+        $active = StoreService::visibleIds((int) $account['id'], $plan, null, 'wb');
         // Клиенту менеджера с доступом к отдельным магазинам не показываем общие расходы кабинета
         Finance::$commonExpenses = StoreService::memberAccess($user) === null && Auth::clientStoreIds() === null;
         $ids = StoreService::pick($active);
@@ -102,6 +102,9 @@ final class FinanceController
 
     private function render(string $tab, array $ctx, array $data = []): string
     {
+        if ($oz = OzonController::maybe('finance')) {
+            return $oz;
+        }
         $status = $this->status($ctx['storeIds'], $ctx['stores']);
         return view('app/finance', $ctx + $data + [
             'title' => 'Финансы — ' . self::TABS[$tab], 'tab' => $tab, 'status' => $status, 'nav' => 'finance',

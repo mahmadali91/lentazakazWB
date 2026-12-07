@@ -39,6 +39,8 @@ final class Config
 
     /** Значения, которые админ меняет в «Настройках сервиса», хранятся в таблице settings с префиксом cfg. */
     public const DB_KEYS = [
+        'app.name'              => false,  // название сервиса (по умолчанию из config.php)
+        'mail.from_name'        => false,
         'app.support_phone'     => false,
         'app.support_email'     => false,
         'app.support_telegram'  => false,

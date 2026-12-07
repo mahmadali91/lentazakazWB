@@ -22,7 +22,7 @@ final class ProductsController
         Auth::require();
         $account = Auth::account();
         $plan = Plans::forUser($account);
-        return [$account, $plan, StoreService::pick(StoreService::visibleIds((int) $account['id'], $plan))];
+        return [$account, $plan, StoreService::pick(StoreService::visibleIds((int) $account['id'], $plan, null, 'wb'))];
     }
 
     private function storeIn(array $ids, string $alias = 'p'): string
@@ -32,6 +32,9 @@ final class ProductsController
 
     public function index(): string
     {
+        if ($oz = OzonController::maybe('products')) {
+            return $oz;
+        }
         $user = Auth::require();
         [$account, $plan, $storeIds] = $this->context();
         $q = mb_substr((string) input('q', ''), 0, 100);
@@ -109,7 +112,7 @@ final class ProductsController
     {
         Auth::requireEditor();
         [$account, $plan] = $this->context();
-        $storeIds = StoreService::visibleIds((int) $account['id'], $plan);
+        $storeIds = StoreService::visibleIds((int) $account['id'], $plan, null, 'wb');
         if (empty($plan['profit'])) {
             flash('error', 'Себестоимость и расчёт прибыли доступны на платных тарифах.');
             redirect('/app/billing');

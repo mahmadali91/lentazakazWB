@@ -68,7 +68,7 @@ final class ApiV1Controller
         self::cors();
         $user = self::userByKey(self::keyFromRequest());
         json_response([
-            'name' => 'Лента заказов WB — API',
+            'name' => config('app.name') . ' — API',
             'auth' => $user ? 'ok' : 'Передайте ключ: Authorization: Bearer lz_… (создаётся в кабинете: «API и Claude»)',
             'mcp' => rtrim((string) config('app.url'), '/') . '/mcp/<ключ>',
             'tools' => $user ? array_map(static fn($t) => ['name' => $t['name'], 'url' => '/api/v1/' . $t['name'], 'description' => $t['description'],
@@ -150,8 +150,8 @@ final class ApiV1Controller
                 return self::rpcResult($id, [
                     'protocolVersion' => in_array($asked, self::PROTOCOLS, true) ? $asked : self::PROTOCOLS[0],
                     'capabilities' => ['tools' => ['listChanged' => false]],
-                    'serverInfo' => ['name' => 'lenta-zakazov-wb', 'title' => 'Лента заказов WB', 'version' => APP_VERSION],
-                    'instructions' => 'Данные кабинета продавца Wildberries «' . $user['email'] . '» в сервисе «Лента заказов WB» (только чтение). '
+                    'serverInfo' => ['name' => 'lenta-zakazov-wb', 'title' => (string) config('app.name'), 'version' => APP_VERSION],
+                    'instructions' => 'Данные кабинета продавца Wildberries «' . $user['email'] . '» в сервисе «' . config('app.name') . '» (только чтение). '
                         . 'Начните с account_info (магазины и тариф) и sync_status (работает ли загрузка из WB). '
                         . 'Заказы — orders_summary и list_orders; чистая прибыль по отчётам реализации WB — finance_summary, finance_opiu, finance_sku, finance_reports, finance_order. '
                         . 'Суммы в рублях, даты — ' . date_default_timezone_get() . '.',

@@ -146,7 +146,8 @@ final class ApiTools
             throw new \InvalidArgumentException("Неизвестный инструмент: $name. Доступны: " . implode(', ', $names));
         }
         $plan = Plans::forUser($account);
-        $active = StoreService::activeIds((int) $account['id'], $plan);
+        // Инструменты API/MCP пока по магазинам WB (Ozon — отдельными инструментами)
+        $active = StoreService::activeIds((int) $account['id'], $plan, 'wb');
         $storeIds = $active;
         // Инструменты администратора работают с магазинами любых клиентов — store_id проверяют сами
         if (!empty($args['store_id']) && !str_starts_with($name, 'admin_')) {

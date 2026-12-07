@@ -39,6 +39,10 @@ final class Cron
                 if (microtime(true) - $started > $budgetSeconds) {
                     break;
                 }
+                // Магазины Ozon синхронизируются своим сервисом (этап 2); WB-синхронизация — только для WB
+                if (($store['marketplace'] ?? 'wb') !== 'wb') {
+                    continue;
+                }
                 $t0 = microtime(true);
                 try {
                     $report['detail'][$store['id']] = (new SyncService($store, $plan))->run();

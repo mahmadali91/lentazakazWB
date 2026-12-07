@@ -171,10 +171,13 @@ final class StoreService
         return array_values(array_map('intval', json_decode((string) $user['store_access'], true) ?: []));
     }
 
-    /** Магазины кабинета, которые видит текущий пользователь: по тарифу и, для сотрудника, по выданному доступу. */
-    public static function visibleIds(int $accountId, array $plan, ?array $user = null): array
+    /**
+     * Магазины кабинета, которые видит текущий пользователь: по тарифу и, для сотрудника, по выданному доступу.
+     * $mp — только магазины площадки (wb | ozon); null — все.
+     */
+    public static function visibleIds(int $accountId, array $plan, ?array $user = null, ?string $mp = null): array
     {
-        $ids = self::activeIds($accountId, $plan);
+        $ids = self::activeIds($accountId, $plan, $mp);
         // Клиент агентства в его кабинете — только открытые ему магазины
         if (PHP_SAPI !== 'cli' && \App\Core\Auth::acting() === $accountId && ($client = \App\Core\Auth::clientStoreIds()) !== null) {
             return array_values(array_intersect($ids, $client));
@@ -183,11 +186,65 @@ final class StoreService
         return $access === null ? $ids : array_values(array_intersect($ids, $access));
     }
 
-    /** Магазины, доступные пользователю по тарифу (лишние — на паузе). */
-    public static function activeIds(int $userId, array $plan): array
+    /**
+     * Магазины, доступные по тарифу (лишние — на паузе). Лимит тарифа общий для WB и Ozon — по порядку подключения;
+     * $mp — оставить магазины одной площадки.
+     */
+    public static function activeIds(int $userId, array $plan, ?string $mp = null): array
     {
-        $ids = DB::all('SELECT id FROM stores WHERE user_id = ? AND is_active = 1 ORDER BY id LIMIT ' . (int) $plan['stores'], [$userId]);
-        return array_map(static fn($r) => (int) $r['id'], $ids);
+        $rows = DB::all('SELECT id, marketplace FROM stores WHERE user_id = ? AND is_active = 1 ORDER BY id LIMIT ' . (int) $plan['stores'], [$userId]);
+        $out = [];
+        foreach ($rows as $r) {
+            self::$mpCache[(int) $r['id']] = (string) $r['marketplace'];
+            if ($mp === null || $r['marketplace'] === $mp) {
+                $out[] = (int) $r['id'];
+            }
+        }
+        return $out;
+    }
+
+    /** @var array<int, string> площадка магазина по id */
+    private static array $mpCache = [];
+
+    public const MARKETPLACES = ['wb' => 'WB', 'ozon' => 'Ozon'];
+
+    /** Площадка магазина: wb | ozon. */
+    public static function marketplaceOf(int $storeId): string
+    {
+        return self::$mpCache[$storeId] ??= (string) (DB::value('SELECT marketplace FROM stores WHERE id = ?', [$storeId]) ?: 'wb');
+    }
+
+    /** Подключение магазинов Ozon: пока в разработке — только администраторам; после запуска — всем (настройка ozon_public). */
+    public static function ozonAllowed(?array $user = null): bool
+    {
+        $user ??= PHP_SAPI === 'cli' ? null : \App\Core\Auth::user();
+        return DB::setting('ozon_public') === '1' || ($user['role'] ?? '') === 'admin' || !empty($user['is_super']);
+    }
+
+    /**
+     * Площадка, которую сейчас смотрит пользователь (по выбранному в переключателе магазину):
+     * от неё зависят разделы «Лента», «Товары», «Финансы». По умолчанию — площадка первого магазина.
+     */
+    public static function currentMarketplace(): string
+    {
+        static $mp = null;
+        if ($mp !== null || PHP_SAPI === 'cli') {
+            return $mp ?? 'wb';
+        }
+        $account = \App\Core\Auth::account();
+        if (!$account) {
+            return $mp = 'wb';
+        }
+        $all = self::visibleIds((int) $account['id'], Plans::forUser($account));
+        $has = static fn(string $m) => (bool) array_filter($all, static fn($id) => self::marketplaceOf($id) === $m);
+        $sel = $_SESSION['store'] ?? null;
+        if (is_string($sel) && preg_match('/^all:(wb|ozon)$/', $sel, $m) && $has($m[1])) {
+            return $mp = $m[1];
+        }
+        if ($sel !== null && is_numeric($sel) && in_array((int) $sel, $all, true)) {
+            return $mp = self::marketplaceOf((int) $sel);
+        }
+        return $mp = $all ? self::marketplaceOf($all[0]) : 'wb';
     }
 
     /**
@@ -202,15 +259,16 @@ final class StoreService
         $in = $_GET['store'] ?? null;
         if ($in !== null && $in !== '' && is_scalar($in)) {
             $id = (int) $in;
-            $_SESSION['store'] = $id && in_array($id, $visible, true) ? $id : 'all';
+            $_SESSION['store'] = $id && in_array($id, $visible, true) ? $id : 'all:' . ($visible ? self::marketplaceOf($visible[0]) : 'wb');
         }
         return self::current($visible);
     }
 
+    /** Выбранный магазин среди $visible (магазины одной площадки); «все вместе» — все магазины этой площадки. */
     public static function current(array $visible): array
     {
         $sel = $_SESSION['store'] ?? null;
-        if (count($visible) <= 1 || $sel === 'all') {
+        if (count($visible) <= 1 || $sel === 'all' || (is_string($sel) && str_starts_with($sel, 'all:'))) {
             return $visible;
         }
         return in_array((int) $sel, $visible, true) ? [(int) $sel] : array_slice($visible, 0, 1);
@@ -229,7 +287,7 @@ final class StoreService
         }
         $acting = \App\Core\Auth::acting() ?? 0;
         $groups = [];
-        $names = static fn(array $ids) => $ids ? DB::all('SELECT id, name FROM stores WHERE id IN (' . implode(',', $ids) . ') ORDER BY id') : [];
+        $names = static fn(array $ids) => $ids ? DB::all('SELECT id, name, marketplace FROM stores WHERE id IN (' . implode(',', $ids) . ') ORDER BY marketplace = \'ozon\', id') : [];
         // Свой кабинет (для сотрудника — кабинет владельца, по его доступу)
         $homeId = !empty($user['owner_id']) ? (int) $user['owner_id'] : (int) $user['id'];
         $home = $acting ? DB::one('SELECT * FROM users WHERE id = ?', [$homeId]) : $account;
@@ -257,8 +315,9 @@ final class StoreService
         // Клиент агентства без своего кабинета — только магазины агентства
         $clientOnly = \App\Core\Auth::clientOnly();
         $groups = array_values(array_filter($groups, static fn($gr) => $gr['owner'] === 0 ? !$clientOnly : (bool) $gr['stores']));
-        $current = self::current(self::visibleIds((int) $account['id'], Plans::forUser($account)));
+        $mp = self::currentMarketplace();
+        $current = self::current(self::visibleIds((int) $account['id'], Plans::forUser($account), null, $mp));
         $count = array_sum(array_map(static fn($gr) => count($gr['stores']), $groups));
-        return ['groups' => $groups, 'value' => $acting . ':' . (count($current) === 1 ? $current[0] : 0), 'count' => $count];
+        return ['groups' => $groups, 'value' => $acting . ':' . (count($current) === 1 ? $current[0] : 'all:' . $mp), 'count' => $count];
     }
 }

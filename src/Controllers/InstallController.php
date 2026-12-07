@@ -88,7 +88,7 @@ final class InstallController
                 $config['app']['url'] = $siteUrl;
                 $config['app']['key'] = Crypto::generateKey();
                 $config['app']['support_email'] = $email;
-                $config['app']['name'] = $in('app_name', 'Лента заказов WB') ?: 'Лента заказов WB';
+                $config['app']['name'] = $in('app_name', 'Аналитика маркетплейсов') ?: 'Аналитика маркетплейсов';
                 $config['db'] = $db;
                 // Письма шлём с основного домена (wb.linkoz.ru → noreply@linkoz.ru) — там обычно настроена почта и SPF
                 $mailDomain = implode('.', array_slice(explode('.', (string) $host), -2));

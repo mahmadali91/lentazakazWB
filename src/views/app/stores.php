@@ -10,15 +10,17 @@ $canAdd = count($stores) < (int) $plan['stores'];
 
 <div class="stack page-narrow">
   <?php foreach ($stores as $s):
-      $scopes = json_decode((string) $s['scopes'], true) ?: [];
+      $isOz = ($s['marketplace'] ?? 'wb') === 'ozon';
+      $scopes = $isOz ? App\Services\OzonStores::scopes($s) : (json_decode((string) $s['scopes'], true) ?: []);
+      $scopeLabels = $isOz ? App\Services\OzonStores::SCOPE_LABELS : StoreService::SCOPE_LABELS;
       $paused = !in_array((int) $s['id'], $activeIds, true);
   ?>
     <div class="card store" id="store-<?= (int) $s['id'] ?>">
       <div class="store-head">
         <div class="logo-mark" style="width:40px;height:40px"><?= icon('store', 20) ?></div>
         <div class="grow" style="min-width:0">
-          <div class="store-name"><?= e($s['name']) ?></div>
-          <div class="muted small"><?= e($s['seller_name']) ?><?= $s['seller_tin'] ? ' · ИНН ' . e($s['seller_tin']) : '' ?> · токен <?= e($s['token_hint']) ?></div>
+          <div class="store-name"><span class="mp-badge mp-<?= $isOz ? 'ozon' : 'wb' ?>"><?= $isOz ? 'Ozon' : 'WB' ?></span> <?= e($s['name']) ?></div>
+          <div class="muted small"><?= e($s['seller_name']) ?><?= $s['seller_tin'] ? ' · ИНН ' . e($s['seller_tin']) : '' ?><?= $isOz ? ' · Client-Id ' . e($s['client_id']) . ' · ключ ' : ' · токен ' ?><?= e($s['token_hint']) ?></div>
         </div>
         <?php if (!(int) $s['is_active']): ?>
           <span class="badge">Приостановлен</span>
@@ -37,21 +39,23 @@ $canAdd = count($stores) < (int) $plan['stores'];
         <div class="alert alert-error" style="margin:0"><?= e($s['last_error']) ?> <span class="small">(<?= date_ru($s['last_error_at']) ?>)</span></div>
       <?php endif; ?>
       <?php if ($s['token_expires_at'] && strtotime($s['token_expires_at']) < time() + 14 * 86400): ?>
-        <div class="alert alert-warn" style="margin:0">Токен WB истекает <?= date_ru($s['token_expires_at'], false) ?>. Создайте новый и обновите его ниже.</div>
+        <div class="alert alert-warn" style="margin:0"><?= $isOz ? 'Api-Key Ozon' : 'Токен WB' ?> истекает <?= date_ru($s['token_expires_at'], false) ?>. Создайте новый и обновите его ниже.</div>
       <?php endif; ?>
 
       <div class="scopes">
-        <?php foreach (StoreService::SCOPE_LABELS as $k => $label): $on = !empty($scopes[$k]); $unknown = !array_key_exists($k, $scopes); ?>
+        <?php foreach ($scopeLabels as $k => $label): $on = !empty($scopes[$k]); $unknown = !array_key_exists($k, $scopes); ?>
           <div class="scope <?= $on ? 'on' : 'off' ?>" <?= $unknown ? 'title="Проверим при первой загрузке финансов"' : '' ?>><span class="dot"><?= $on ? '✓' : ($unknown ? '?' : '–') ?></span><span><?= e($label) ?></span></div>
         <?php endforeach; ?>
       </div>
 
+      <?php if (!$isOz): ?>
       <div class="row small muted">
         <span>Заказов в базе: <b><?= number_format($counts[$s['id']] ?? 0, 0, ',', ' ') ?></b></span>
         <?php if ($s['feed_ok_at']): ?><span>Лента: <?= date_ru($s['feed_ok_at']) ?></span><?php endif; ?>
         <?php if ($s['mp_ok_at']): ?><span>Сборочные задания: <?= date_ru($s['mp_ok_at']) ?></span><?php endif; ?>
         <?php if ($s['stats_ok_at']): ?><span>Статистика: <?= date_ru($s['stats_ok_at']) ?></span><?php endif; ?>
       </div>
+      <?php endif; ?>
 
       <div class="row small muted" style="margin-top:6px">Налог <?= e(num_ru((float) $s['tax_rate'], 1)) ?>%<?= (float) $s['vat_rate'] > 0 ? ' + НДС ' . e(num_ru((float) $s['vat_rate'], 0)) . '%' : '' ?><?= (float) $s['weekly_expense'] > 0 ? ' · фиксированные расходы ' . e(money((float) $s['weekly_expense'])) . ' в неделю' : ' · фиксированные расходы не указаны' ?></div>
       <?php if ($canClients): $cl = $clients[(int) $s['id']] ?? []; ?>
@@ -98,13 +102,22 @@ $canAdd = count($stores) < (int) $plan['stores'];
           </form>
           <form method="post" action="/app/stores/<?= (int) $s['id'] ?>/token">
             <?= csrf_field() ?>
-            <label>Новый токен WB</label>
-            <textarea name="token" required placeholder="Вставьте новый токен, если старый истёк или вы добавили категории"></textarea>
-            <button class="btn btn-sm" style="margin-top:8px">Проверить и сохранить токен</button>
+            <?php if ($isOz): ?>
+              <label>Новый ключ Seller API Ozon</label>
+              <div class="row" style="gap:8px;align-items:flex-start">
+                <input type="text" name="client_id" value="<?= e($s['client_id']) ?>" inputmode="numeric" placeholder="Client-Id" style="max-width:160px" required>
+                <input type="text" name="api_key" class="grow" placeholder="Api-Key — если старый истёк или вы добавили роли" required autocomplete="off">
+              </div>
+              <button class="btn btn-sm" style="margin-top:8px">Проверить и сохранить ключ</button>
+            <?php else: ?>
+              <label>Новый токен WB</label>
+              <textarea name="token" required placeholder="Вставьте новый токен, если старый истёк или вы добавили категории"></textarea>
+              <button class="btn btn-sm" style="margin-top:8px">Проверить и сохранить токен</button>
+            <?php endif; ?>
           </form>
           <div class="row">
             <form method="post" action="/app/stores/<?= (int) $s['id'] ?>/toggle"><?= csrf_field() ?><button class="btn btn-ghost btn-sm"><?= (int) $s['is_active'] ? 'Приостановить' : 'Возобновить' ?></button></form>
-            <form method="post" action="/app/stores/<?= (int) $s['id'] ?>/resync" data-confirm="Перезагрузить все заказы магазина из WB заново?"><?= csrf_field() ?><button class="btn btn-ghost btn-sm"><?= icon('refresh', 14) ?> Перезагрузить заказы</button></form>
+            <?php if (!$isOz): ?><form method="post" action="/app/stores/<?= (int) $s['id'] ?>/resync" data-confirm="Перезагрузить все заказы магазина из WB заново?"><?= csrf_field() ?><button class="btn btn-ghost btn-sm"><?= icon('refresh', 14) ?> Перезагрузить заказы</button></form><?php endif; ?>
             <form method="post" action="/app/stores/<?= (int) $s['id'] ?>/delete" data-confirm="Удалить магазин, его токен и все заказы? Это необратимо."><?= csrf_field() ?><button class="btn btn-danger btn-sm">Удалить</button></form>
           </div>
         </div>
@@ -113,13 +126,21 @@ $canAdd = count($stores) < (int) $plan['stores'];
   <?php endforeach; ?>
 
   <div class="card" id="add">
-    <div class="card-title"><?= icon('plus', 18) ?> Подключить магазин WB</div>
+    <?php $ozonOn = StoreService::ozonAllowed($user); $mpSel = old('marketplace') === 'ozon' && $ozonOn ? 'ozon' : 'wb'; ?>
+    <div class="card-title"><?= icon('plus', 18) ?> Подключить магазин</div>
     <?php if (!$canAdd): ?>
       <?php $canBuy = !empty($plan['store_price']) && $plan['expires_at'] && $plan['extra_stores'] < App\Services\Plans::maxExtra($plan); ?>
       <p class="muted">На тарифе «<?= e($plan['name']) ?>» подключено максимум магазинов: <?= (int) $plan['stores'] ?>.
         <?= $canBuy ? 'Дополнительный магазин — ' . rub($plan['store_price']) . ' в месяц, оплата только за оставшийся срок подписки.' : '' ?></p>
       <a class="btn" href="/app/billing<?= $canBuy ? '#add-store' : '' ?>"><?= $canBuy ? 'Добавить магазин' : 'Увеличить лимит' ?></a>
     <?php else: ?>
+      <?php if ($ozonOn): ?>
+        <div class="seg mp-seg" style="margin-bottom:16px">
+          <button type="button" data-mp="wb" class="<?= $mpSel === 'wb' ? 'on' : '' ?>">Wildberries</button>
+          <button type="button" data-mp="ozon" class="<?= $mpSel === 'ozon' ? 'on' : '' ?>">Ozon<?= App\Core\DB::setting('ozon_public') === '1' ? '' : ' · бета' ?></button>
+        </div>
+      <?php endif; ?>
+      <div class="mp-pane" data-pane="wb"<?= $mpSel === 'wb' ? '' : ' hidden' ?>>
       <div class="guide" style="margin-bottom:18px">
         <ol>
           <li>Откройте <a href="https://seller.wildberries.ru/supplier-settings/access-to-api" target="_blank" rel="noopener">кабинет продавца → Настройки → Доступ к API</a> и нажмите <span class="kbd">Создать новый токен</span>.</li>
@@ -141,6 +162,41 @@ $canAdd = count($stores) < (int) $plan['stores'];
           </div>
         <button class="btn btn-lg">Проверить токен и подключить</button>
       </form>
+      </div>
+      <?php if ($ozonOn): ?>
+      <div class="mp-pane" data-pane="ozon"<?= $mpSel === 'ozon' ? '' : ' hidden' ?>>
+        <div class="guide" style="margin-bottom:18px">
+          <ol>
+            <li>Откройте <a href="https://seller.ozon.ru/app/settings/api-keys" target="_blank" rel="noopener">кабинет Ozon → Настройки → Seller API</a> и нажмите <span class="kbd">Сгенерировать ключ</span>.</li>
+            <li>Роли: <b>«Заказы FBS/FBO»</b>, <b>«Товары»</b>, <b>«Цены и остатки»</b>, <b>«Финансы»</b> (или <b>Admin read only</b>). Для раздела «Финансы» роль «Финансы» обязательна.</li>
+            <li>Скопируйте <b>Api-Key</b> (он показывается один раз) и <b>Client-Id</b> — число рядом со списком ключей.</li>
+          </ol>
+        </div>
+        <form method="post" action="/app/stores">
+          <?= csrf_field() ?><input type="hidden" name="marketplace" value="ozon">
+          <div class="field"><label for="ozname">Название (необязательно)</label><input id="ozname" type="text" name="name" value="<?= e(old('name')) ?>" placeholder="Например: Ozon основной"></div>
+          <div class="row" style="align-items:flex-start">
+            <div class="field" style="width:180px"><label for="ozcid">Client-Id</label><input id="ozcid" type="text" name="client_id" inputmode="numeric" value="<?= e(old('client_id')) ?>" placeholder="123456" required></div>
+            <div class="field grow" style="min-width:220px"><label for="ozkey">Api-Key</label><input id="ozkey" type="text" name="api_key" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required autocomplete="off"></div>
+          </div>
+          <div class="hint" style="margin:-6px 0 14px"><?= icon('lock', 12) ?> Ключ проверяется в Ozon (компания, роли, срок действия) и хранится в зашифрованном виде.</div>
+          <div class="row store-fin">
+            <div class="field"><label>Налог, %</label><input type="text" inputmode="decimal" name="tax_rate" value="<?= e(old('tax_rate') ?: '6') ?>" placeholder="6"><div class="hint">УСН «доходы» — 6%, без налога — 0</div></div>
+            <div class="field"><label>НДС, %</label><input type="text" inputmode="decimal" name="vat_rate" value="<?= e(old('vat_rate') ?: '0') ?>" placeholder="0"><div class="hint">0 — без НДС</div></div>
+            <div class="field grow"><label>Фиксированные расходы в неделю, ₽</label><input type="text" inputmode="decimal" name="weekly_expense" value="<?= e(old('weekly_expense')) ?>" placeholder="Например: 15 000"><div class="hint">Вычитается из прибыли за каждую неделю в «Финансах»</div></div>
+          </div>
+          <button class="btn btn-lg">Проверить ключ и подключить</button>
+        </form>
+      </div>
+      <script>
+        document.querySelectorAll('.mp-seg [data-mp]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            document.querySelectorAll('.mp-seg [data-mp]').forEach(function (x) { x.classList.toggle('on', x === b); });
+            document.querySelectorAll('.mp-pane').forEach(function (p) { p.hidden = p.getAttribute('data-pane') !== b.getAttribute('data-mp'); });
+          });
+        });
+      </script>
+      <?php endif; ?>
     <?php endif; ?>
   </div>
 </div>
