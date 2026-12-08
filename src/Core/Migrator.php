@@ -9,7 +9,7 @@ namespace App\Core;
  */
 final class Migrator
 {
-    public const VERSION = 27;
+    public const VERSION = 28;
 
     private const AD_PAYMENTS_DDL = "CREATE TABLE IF NOT EXISTS wb_ad_payments (
         store_id    INT UNSIGNED NOT NULL,
@@ -370,6 +370,20 @@ final class Migrator
                 // Пересчёт сумм в рубли по курсу ЦБ: настройка кабинета и кэш курсов
                 self::addColumn('users', 'show_rub', 'TINYINT(1) NOT NULL DEFAULT 0');
                 self::run(self::FX_DDL);
+            }
+            if ($version < 28) {
+                // Начисления Ozon: строки, дописанные задним числом, раньше не догружались — один раз перечитываем
+                // последние 14 дней (дальше синхронизация сама перечитывает 7 последних дней).
+                $back = date('Y-m-d', strtotime('today') - 14 * 86400);
+                foreach (DB::all("SELECT id, accr_state FROM stores WHERE marketplace = 'ozon' AND accr_state IS NOT NULL") as $st) {
+                    $state = json_decode((string) $st['accr_state'], true);
+                    if (is_array($state) && !empty($state['day']) && (string) $state['day'] > $back) {
+                        $state['day'] = $back;
+                        $state['last_id'] = '';
+                        DB::exec('UPDATE stores SET accr_state = ?, accr_next_at = NULL WHERE id = ?',
+                            [json_encode($state, JSON_UNESCAPED_UNICODE), (int) $st['id']]);
+                    }
+                }
             }
             if ($version < 27) {
                 // Отчёт о реализации Ozon: месяц без строк раньше считался загруженным и больше не запрашивался

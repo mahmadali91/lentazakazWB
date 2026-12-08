@@ -173,8 +173,9 @@ final class OzonFinance
     private static function revSql(): string
     {
         $d = self::NEW_SCHEME_FROM;
-        return "(CASE WHEN day >= '$d' THEN (CASE WHEN seller_price > 0 AND qty > 0 AND sale_amount + bonus > 0 THEN seller_price * qty
-            WHEN seller_price > 0 AND qty > 0 AND sale_amount + bonus < 0 THEN -seller_price * qty ELSE sale_amount + bonus END) ELSE sale_amount END)";
+        // У возврата Ozon присылает цену продавца со знаком минус — берём модуль, знак — по сумме реализации
+        return "(CASE WHEN day >= '$d' THEN (CASE WHEN seller_price <> 0 AND qty <> 0 AND sale_amount + bonus > 0 THEN ABS(seller_price) * ABS(qty)
+            WHEN seller_price <> 0 AND qty <> 0 AND sale_amount + bonus < 0 THEN -ABS(seller_price) * ABS(qty) ELSE sale_amount + bonus END) ELSE sale_amount END)";
     }
 
     private static function commSql(): string
@@ -230,6 +231,8 @@ final class OzonFinance
         // Количество и себестоимость: по SKU и по месяцам (из начислений, иначе из отчёта о реализации)
         $qtyBySku = [];
         $qtyMonth = [];
+        $dispBySku = [];
+        $dispMonth = [];
         $source = $accrualSrc ? 'accruals' : 'realization';
 
         if ($accrualSrc) {
@@ -237,7 +240,9 @@ final class OzonFinance
             $sale = DB::all("SELECT DATE_FORMAT(day, '%Y-%m') ym, sku,
                     COALESCE(SUM(" . self::revSql() . "),0) rev, COALESCE(SUM(" . self::commSql() . "),0) comm,
                     COALESCE(SUM(" . self::bonusSql() . "),0) bonus, COALESCE(SUM(coinvestment),0) coinv, COALESCE(SUM(sale_price),0) price_sum,
-                    COALESCE(SUM(" . self::qtySql() . "),0) qty, COUNT(*) n
+                    COALESCE(SUM(" . self::qtySql() . "),0) qty, COUNT(*) n,
+                    COALESCE(SUM(CASE WHEN sale_amount + bonus < 0 THEN " . self::revSql() . " ELSE 0 END),0) ret_sum,
+                    COALESCE(SUM(CASE WHEN sale_amount + bonus < 0 THEN ABS(qty) ELSE 0 END),0) ret_qty
                 FROM oz_accruals WHERE store_id IN ($in) AND day BETWEEN ? AND ? AND kind = 'sale'
                 GROUP BY ym, sku", [$from, $to]);
             foreach ($sale as $r) {
@@ -255,6 +260,11 @@ final class OzonFinance
                 $months[$ym]['commission'] += $comm;
                 $months[$ym]['bonus'] += $bonus;
                 $months[$ym]['coinvest'] += $coinv;
+                // Возвраты — справочно (уже вычтены из выручки), как строка «Возврат товара покупателям» в таблице
+                $totals['returns_sum'] += (float) $r['ret_sum'];
+                $totals['returns_qty'] += (int) $r['ret_qty'];
+                $months[$ym]['returns_sum'] += (float) $r['ret_sum'];
+                $months[$ym]['returns_qty'] += (int) $r['ret_qty'];
                 $sku = (int) $r['sku'];
                 $q = (int) ($r['qty'] ?? 0);
                 $totals['qty'] += $q;
@@ -293,6 +303,21 @@ final class OzonFinance
                 if ($sku > 0 && $withSku) {
                     $bySku[$sku] ??= self::blankSku($sku);
                     $bySku[$sku]['categories'][$cat] = ($bySku[$sku]['categories'][$cat] ?? 0) + $amt;
+                }
+            }
+            // Утилизированный товар: себестоимость списанных единиц — тоже расход (как в таблице владельца)
+            foreach (self::disposedRows($in, $from, $to, "DATE_FORMAT(day, '%Y-%m')") as $r) {
+                $ym = (string) $r['p'];
+                $sku = (int) $r['sku'];
+                $n = (int) $r['n'];
+                $months[$ym] ??= self::blankTotals();
+                $totals['disposed_qty'] += $n;
+                $months[$ym]['disposed_qty'] += $n;
+                $dispBySku[$sku] = ($dispBySku[$sku] ?? 0) + $n;
+                $dispMonth[$ym][$sku] = ($dispMonth[$ym][$sku] ?? 0) + $n;
+                if ($withSku) {
+                    $bySku[$sku] ??= self::blankSku($sku);
+                    $bySku[$sku]['disposed_qty'] += $n;
                 }
             }
             // Количество уже посчитано из начислений (поле qty строк «sale»)
@@ -379,11 +404,16 @@ final class OzonFinance
                 $cost += $q * $unitCost;
             }
         }
+        foreach ($dispBySku as $sku => $q) {
+            foreach ($prodCosts[(int) $sku] ?? [] as $unitCost) {
+                $cost += $q * $unitCost;
+            }
+        }
         if ($withSku) {
             foreach ($bySku as $sku => $row) {
                 $c = 0.0;
                 foreach ($prodCosts[(int) $sku] ?? [] as $unitCost) {
-                    $c += (int) $row['qty'] * $unitCost;
+                    $c += ((int) $row['qty'] + (int) ($row['disposed_qty'] ?? 0)) * $unitCost;
                 }
                 $bySku[$sku]['cost'] = round($c, 2);
             }
@@ -391,6 +421,11 @@ final class OzonFinance
         foreach ($months as $ym => $m) {
             $mc = 0.0;
             foreach (($qtyMonth[$ym] ?? []) as $sku => $q) {
+                foreach ($prodCosts[(int) $sku] ?? [] as $unitCost) {
+                    $mc += $q * $unitCost;
+                }
+            }
+            foreach (($dispMonth[$ym] ?? []) as $sku => $q) {
                 foreach ($prodCosts[(int) $sku] ?? [] as $unitCost) {
                     $mc += $q * $unitCost;
                 }
@@ -475,6 +510,7 @@ final class OzonFinance
         return [
             'revenue' => 0.0, 'returns' => 0.0, 'commission' => 0.0, 'bonus' => 0.0, 'stars' => 0.0, 'coinvest' => 0.0,
             'compensation' => 0.0, 'categories' => [], 'qty' => 0, 'orders' => 0, 'cost' => 0.0, 'tax' => 0.0, 'vat' => 0.0, 'tax_base' => 0.0,
+            'returns_sum' => 0.0, 'returns_qty' => 0, 'disposed_qty' => 0,
             'expenses' => 0.0, 'weekly_expenses' => 0.0, 'payout' => 0.0, 'profit' => 0.0, 'margin' => 0.0,
         ];
     }
@@ -482,7 +518,7 @@ final class OzonFinance
     private static function blankSku(int $sku): array
     {
         return ['sku' => $sku, 'revenue' => 0.0, 'returns' => 0.0, 'commission' => 0.0, 'bonus' => 0.0, 'stars' => 0.0,
-            'coinvest' => 0.0, 'compensation' => 0.0, 'categories' => [], 'qty' => 0, 'cost' => 0.0, 'profit' => 0.0, 'margin' => 0.0];
+            'coinvest' => 0.0, 'compensation' => 0.0, 'categories' => [], 'qty' => 0, 'disposed_qty' => 0, 'cost' => 0.0, 'profit' => 0.0, 'margin' => 0.0];
     }
 
     /** Итоговая сумма категорий, «К оплате» и прибыль для набора строк. */
@@ -630,6 +666,31 @@ final class OzonFinance
         return $out;
     }
 
+    private static function blankWeek(string $wk): array
+    {
+        return ['period' => $wk, 'revenue' => 0, 'returns' => 0, 'commission' => 0, 'bonus' => 0, 'stars' => 0,
+            'coinvest' => 0, 'compensation' => 0, 'categories' => [], 'qty' => 0, 'cost' => 0, 'tax' => 0, 'vat' => 0,
+            'expenses' => 0, 'weekly_expenses' => 0, 'returns_sum' => 0, 'returns_qty' => 0, 'disposed_qty' => 0];
+    }
+
+    /**
+     * Утилизированные единицы по SKU и периодам: строка начисления «Утилизация» — одна единица
+     * (отмена начисления — минус единица).
+     * @return array<int, array{p: string, sku: int, n: int}>
+     */
+    private static function disposedRows(string $in, string $from, string $to, string $periodExpr): array
+    {
+        $out = [];
+        foreach (DB::all("SELECT $periodExpr p, sku, type_name, SUM(CASE WHEN amount < 0 THEN 1 WHEN amount > 0 THEN -1 ELSE 0 END) n
+            FROM oz_accruals WHERE store_id IN ($in) AND day BETWEEN ? AND ? AND kind IN ('fee','delivery','non_item') AND sku > 0
+            GROUP BY p, sku, type_name", [$from, $to]) as $r) {
+            if ((int) $r['n'] !== 0 && self::category((string) $r['type_name']) === 'utilization') {
+                $out[] = ['p' => (string) $r['p'], 'sku' => (int) $r['sku'], 'n' => (int) $r['n']];
+            }
+        }
+        return $out;
+    }
+
     /** ОПИУ по неделям (понедельник — начало недели). */
     private static function weeklyRows(array $storeIds, string $from, string $to): array
     {
@@ -637,26 +698,26 @@ final class OzonFinance
         $rows = [];
         $sale = DB::all("SELECT DATE_FORMAT(day - INTERVAL WEEKDAY(day) DAY, '%Y-%m-%d') wk,
                 COALESCE(SUM(" . self::revSql() . "),0) rev, COALESCE(SUM(" . self::commSql() . "),0) comm,
-                COALESCE(SUM(" . self::bonusSql() . "),0) bonus, COALESCE(SUM(coinvestment),0) coinv
+                COALESCE(SUM(" . self::bonusSql() . "),0) bonus, COALESCE(SUM(coinvestment),0) coinv,
+                COALESCE(SUM(CASE WHEN sale_amount + bonus < 0 THEN " . self::revSql() . " ELSE 0 END),0) ret_sum,
+                COALESCE(SUM(CASE WHEN sale_amount + bonus < 0 THEN ABS(qty) ELSE 0 END),0) ret_qty
             FROM oz_accruals WHERE store_id IN ($in) AND day BETWEEN ? AND ? AND kind = 'sale' GROUP BY wk", [$from, $to]);
         foreach ($sale as $r) {
             $wk = (string) $r['wk'];
-            $rows[$wk] ??= ['period' => $wk, 'revenue' => 0, 'returns' => 0, 'commission' => 0, 'bonus' => 0, 'stars' => 0,
-                'coinvest' => 0, 'compensation' => 0, 'categories' => [], 'qty' => 0, 'cost' => 0, 'tax' => 0, 'vat' => 0,
-                'expenses' => 0, 'weekly_expenses' => 0];
+            $rows[$wk] ??= self::blankWeek($wk);
             $rows[$wk]['revenue'] += (float) $r['rev'];
             $rows[$wk]['commission'] += (float) $r['comm'];
             $rows[$wk]['bonus'] += (float) $r['bonus'];
             $rows[$wk]['coinvest'] += (float) $r['coinv'];
+            $rows[$wk]['returns_sum'] += (float) $r['ret_sum'];
+            $rows[$wk]['returns_qty'] += (int) $r['ret_qty'];
         }
         $fees = DB::all("SELECT DATE_FORMAT(day - INTERVAL WEEKDAY(day) DAY, '%Y-%m-%d') wk, type_name, COALESCE(SUM(amount),0) amt
             FROM oz_accruals WHERE store_id IN ($in) AND day BETWEEN ? AND ? AND kind IN ('fee','delivery','non_item','container')
             GROUP BY wk, type_name", [$from, $to]);
         foreach ($fees as $r) {
             $wk = (string) $r['wk'];
-            $rows[$wk] ??= ['period' => $wk, 'revenue' => 0, 'returns' => 0, 'commission' => 0, 'bonus' => 0, 'stars' => 0,
-                'coinvest' => 0, 'compensation' => 0, 'categories' => [], 'qty' => 0, 'cost' => 0, 'tax' => 0, 'vat' => 0,
-                'expenses' => 0, 'weekly_expenses' => 0];
+            $rows[$wk] ??= self::blankWeek($wk);
             $cat = self::category((string) $r['type_name']);
             $rows[$wk]['categories'][$cat] = ($rows[$wk]['categories'][$cat] ?? 0) + (float) $r['amt'];
         }
@@ -674,6 +735,15 @@ final class OzonFinance
             $rows[$wk]['qty'] += (int) $r['q'];
             foreach ($prodCosts[(int) $r['sku']] ?? [] as $unitCost) {
                 $rows[$wk]['cost'] += (int) $r['q'] * $unitCost;
+            }
+        }
+        // Себестоимость утилизированного товара по неделям
+        foreach (self::disposedRows($in, $from, $to, "DATE_FORMAT(day - INTERVAL WEEKDAY(day) DAY, '%Y-%m-%d')") as $r) {
+            $wk = (string) $r['p'];
+            $rows[$wk] ??= self::blankWeek($wk);
+            $rows[$wk]['disposed_qty'] += (int) $r['n'];
+            foreach ($prodCosts[(int) $r['sku']] ?? [] as $unitCost) {
+                $rows[$wk]['cost'] += (int) $r['n'] * $unitCost;
             }
         }
         foreach (self::taxByPeriod($in, $from, $to, "DATE_FORMAT(day - INTERVAL WEEKDAY(day) DAY, '%Y-%m-%d')") as $wk => $t) {

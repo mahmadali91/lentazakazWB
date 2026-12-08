@@ -10,7 +10,7 @@ use App\Core\Auth;
   <div class="card-title">Состояние загрузки</div>
   <div class="table-wrap">
     <table class="table">
-      <thead><tr><th>Магазин</th><th>Отчёт о реализации</th><th>Начисления</th><th>С какого дня начисления</th></tr></thead>
+      <thead><tr><th>Магазин</th><th>Отчёт о реализации</th><th>Начисления</th><th>Начисления перечитываем с дня</th></tr></thead>
       <tbody>
       <?php foreach ($sync as $s): ?>
         <tr>

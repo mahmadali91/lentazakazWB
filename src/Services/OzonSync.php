@@ -619,9 +619,17 @@ final class OzonSync
                 break;
             }
         }
+        $more = $day <= $yesterday;
+        if (!$more) {
+            // История догружена. Ozon дописывает начисления задним числом (например, «Доставка до СЦ партнёрами»),
+            // поэтому следующий проход снова перечитывает последние 7 дней — повторные строки просто обновятся.
+            $back = date('Y-m-d', strtotime($yesterday) - 6 * 86400);
+            if ($back < $day) {
+                $day = $back;
+            }
+        }
         $this->saveState('accr_state', ['day' => $day, 'last_id' => '', 'trial' => $trial]);
         DB::exec('UPDATE stores SET accr_ok_at = ? WHERE id = ?', [now(), $storeId]);
-        $more = $day <= $yesterday;
         $this->setNext('accr_next_at', $more ? 5 : 6 * 3600);
         return $count;
     }
