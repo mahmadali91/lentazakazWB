@@ -1328,14 +1328,14 @@ function mz_roles(): array
             ['name' => 'Admin', 'methods' => [
                 'posting/fbs/list', 'posting/fbs/get', 'posting/fbo/list', 'posting/fbo/get',
                 'returns/list', 'product/list', 'product/info/list', 'product/info/prices',
-                'product/info/stocks', 'finance/accrual/types', 'finance/accrual/by-day',
+                'product/info/stocks', 'product/info/attributes', 'finance/accrual/types', 'finance/accrual/by-day',
                 'finance/realization', 'finance/transaction/list', 'report/list', 'report/info',
             ]],
             ['name' => 'Заказы', 'methods' => [
                 'posting/fbs/list', 'posting/fbs/get', 'posting/fbo/list', 'posting/fbo/get', 'returns/list',
             ]],
             ['name' => 'Товары и цены', 'methods' => [
-                'product/list', 'product/info/list', 'product/info/prices', 'product/info/stocks',
+                'product/list', 'product/info/list', 'product/info/prices', 'product/info/stocks', 'product/info/attributes',
             ]],
             ['name' => 'Финансы', 'methods' => [
                 'finance/accrual/types', 'finance/accrual/by-day', 'finance/realization', 'finance/transaction/list',
@@ -1406,7 +1406,31 @@ function mz_product_info_item(array $product): array
         'color_image' => '',
         'description_category_id' => $product['category_id'],
         'type_id' => 970000000,
+        // Три соседних товара — размеры одной модели (карточки)
+        'model_info' => ['model_id' => 700000000 + intdiv((int) $product['index'], 3), 'count' => 3],
     ];
+}
+
+/** POST /v4/product/info/attributes: модель, «Российский размер» (4295) и «Цвет товара» (10096). */
+function mz_product_attributes(array $input): array
+{
+    $sizes = ['44', '46', '48'];
+    $result = [];
+    foreach (mz_products() as $product) {
+        $i = (int) $product['index'];
+        $result[] = [
+            'id' => $product['product_id'],
+            'sku' => $product['sku'],
+            'offer_id' => $product['offer_id'],
+            'name' => $product['name'],
+            'model_info' => ['model_id' => 700000000 + intdiv($i, 3), 'count' => 3],
+            'attributes' => [
+                ['id' => 4295, 'complex_id' => 0, 'values' => [['dictionary_value_id' => 0, 'value' => $sizes[$i % 3]]]],
+                ['id' => 10096, 'complex_id' => 0, 'values' => [['dictionary_value_id' => 0, 'value' => 'чёрный']]],
+            ],
+        ];
+    }
+    return ['result' => $result, 'last_id' => '', 'total' => (string) count($result)];
 }
 
 /** POST /v3/product/list: пагинация по last_id (product_id), total_items — всего в кабинете. */
@@ -1775,6 +1799,10 @@ switch ($path) {
     case '/v3/product/info/list':
         mz_method($method, ['GET', 'POST']);
         mz_out(mz_product_info_list(mz_json_input()));
+
+    case '/v4/product/info/attributes':
+        mz_method($method, ['GET', 'POST']);
+        mz_out(mz_product_attributes(mz_json_input()));
 
     case '/v5/product/info/prices':
         mz_method($method, ['GET', 'POST']);

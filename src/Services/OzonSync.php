@@ -87,6 +87,15 @@ final class OzonSync
             }
         }
 
+        // Новые SKU из заказов и начислений — сразу в свою модель и с себестоимостью модели
+        if (array_intersect(array_keys($done), ['fbs', 'fbo', 'accr', 'prices', 'stocks'])) {
+            try {
+                OzonProducts::refresh((int) $this->store['id']);
+            } catch (\Throwable $e) {
+                // не мешаем остальной синхронизации
+            }
+        }
+
         if (!(int) $this->store['initial_done'] && $this->initialComplete()) {
             DB::exec('UPDATE stores SET initial_done = 1 WHERE id = ?', [$this->store['id']]);
         }
@@ -381,7 +390,41 @@ final class OzonSync
             }
             usleep(150000);
         }
-        DB::exec('UPDATE stores SET cards_ok_at = ? WHERE id = ?', [now(), $this->store['id']]);
+        $storeId = (int) $this->store['id'];
+        // SKU, которых нет в списке товаров (уценённые копии, архив), — карточка и картинка по SKU
+        $noInfo = array_map('intval', array_column(DB::all('SELECT sku FROM oz_products WHERE store_id = ? AND image IS NULL LIMIT 1000', [$storeId]), 'sku'));
+        if ($noInfo) {
+            try {
+                $info = $this->oz->productInfoList(['sku' => array_map('strval', $noInfo)]);
+                foreach ((array) ($info['items'] ?? []) as $item) {
+                    if (!empty($item['sku'])) {
+                        OzonProducts::upsertInfo($storeId, $item);
+                    }
+                }
+            } catch (\Throwable $e) {
+                // не критично: такие SKU покажутся с картинкой основного товара
+            }
+        }
+        // Модель (карточка с размерами), размер и цвет — из характеристик товара
+        try {
+            $lastId = '';
+            for ($page = 0; $page < 30; $page++) {
+                $resp = $this->oz->productAttributes(['visibility' => 'ALL'], $lastId, 1000);
+                $items = (array) ($resp['result'] ?? []);
+                foreach ($items as $item) {
+                    OzonProducts::applyAttributes($storeId, (array) $item);
+                }
+                $lastId = (string) ($resp['last_id'] ?? '');
+                if (count($items) < 1000 || $lastId === '') {
+                    break;
+                }
+                usleep(150000);
+            }
+        } catch (\Throwable $e) {
+            // без характеристик товары группируются по артикулу продавца
+        }
+        OzonProducts::refresh($storeId);
+        DB::exec('UPDATE stores SET cards_ok_at = ? WHERE id = ?', [now(), $storeId]);
         $this->setNext('cards_next_at', 6 * 3600);
         return $count;
     }

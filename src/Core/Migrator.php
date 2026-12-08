@@ -9,7 +9,7 @@ namespace App\Core;
  */
 final class Migrator
 {
-    public const VERSION = 28;
+    public const VERSION = 29;
 
     private const AD_PAYMENTS_DDL = "CREATE TABLE IF NOT EXISTS wb_ad_payments (
         store_id    INT UNSIGNED NOT NULL,
@@ -370,6 +370,22 @@ final class Migrator
                 // Пересчёт сумм в рубли по курсу ЦБ: настройка кабинета и кэш курсов
                 self::addColumn('users', 'show_rub', 'TINYINT(1) NOT NULL DEFAULT 0');
                 self::run(self::FX_DDL);
+            }
+            if ($version < 29) {
+                // Товары Ozon как в WB: модель (карточка с размерами) → варианты (артикул) → SKU (в т. ч. уценённые).
+                // Себестоимость: на модель (для всех размеров) и своя у варианта; в cost_price — итоговая для каждого SKU.
+                self::addColumn('oz_products', 'model_id', 'BIGINT NULL');
+                self::addColumn('oz_products', 'size_name', 'VARCHAR(80) NULL');
+                self::addColumn('oz_products', 'color_name', 'VARCHAR(120) NULL');
+                self::addColumn('oz_products', 'own_cost', 'DECIMAL(12,2) NULL');
+                self::addColumn('oz_products', 'grp', 'VARCHAR(140) NULL');
+                self::run('ALTER TABLE oz_products ADD KEY idx_oz_products_grp (store_id, grp)');
+                self::run(self::OZ_GROUP_COSTS_DDL);
+                foreach (DB::all("SELECT id FROM stores WHERE marketplace = 'ozon'") as $st) {
+                    \App\Services\OzonProducts::seedGroupCosts((int) $st['id']);
+                }
+                // Перечитать карточки: модель, размер и цвет приходят из характеристик товара
+                DB::exec("UPDATE stores SET cards_next_at = NULL WHERE marketplace = 'ozon'");
             }
             if ($version < 28) {
                 // Начисления Ozon: строки, дописанные задним числом, раньше не догружались — один раз перечитываем
@@ -852,6 +868,14 @@ final class Migrator
         mp_coef        DECIMAL(7,2) NULL,
         updated_at     DATETIME NOT NULL,
         PRIMARY KEY (warehouse_name)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+
+    private const OZ_GROUP_COSTS_DDL = 'CREATE TABLE IF NOT EXISTS oz_group_costs (
+        store_id    INT UNSIGNED NOT NULL,
+        grp         VARCHAR(140) NOT NULL,
+        cost_price  DECIMAL(12,2) NULL,
+        updated_at  DATETIME NOT NULL,
+        PRIMARY KEY (store_id, grp)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 
     private static function addColumn(string $table, string $column, string $definition): void

@@ -199,6 +199,39 @@ try {
     $check('реклама: строки по SKU за вчера и сегодня', false, $e->getMessage());
 }
 
+// Товары и прибыль: модели с размерами, себестоимость модели и размера, уценённые SKU, факт за 30 дней
+$sid = (int) $store['id'];
+$offer = (string) DB::value('SELECT offer_id FROM oz_products WHERE store_id = ? AND model_id IS NOT NULL ORDER BY sku LIMIT 1', [$sid]);
+DB::exec('DELETE FROM oz_products WHERE store_id = ? AND sku = 999000001', [$sid]);
+DB::exec('INSERT INTO oz_products (store_id, sku, offer_id, name, updated_at) VALUES (?, 999000001, ?, ?, NOW())', [$sid, $offer, 'Тест Уценённый товар']);
+App\Services\OzonProducts::refresh($sid);
+$cat = App\Services\OzonCatalog::build([$sid], $settings);
+$groups = $cat['groups'];
+$multi = array_filter($groups, static fn($g) => $g['multi']);
+$check('товары: размеры объединены в модели', count($groups) === 4 && count($multi) === 4, count($groups) . ' товаров, по ' . count($groups[0]['variants'] ?? []) . ' размера');
+$sizes = array_column($groups[0]['variants'] ?? [], 'size');
+$check('товары: размеры из характеристик Ozon по порядку', $sizes === ['44', '46', '48'], implode(', ', $sizes));
+$withDisc = array_values(array_filter($groups, static fn($g) => $g['discounted'] > 0));
+$check('товары: уценённый SKU — в товаре с тем же артикулом', count($withDisc) === 1 && $withDisc[0]['skus'] === 4 && (string) $withDisc[0]['image'] !== '',
+    ($withDisc[0]['skus'] ?? 0) . ' SKU в товаре');
+$g0 = $withDisc[0] ?? $groups[0];
+App\Services\OzonProducts::saveGroupCost($sid, $g0['grp'], 250.0);
+$costs = DB::all('SELECT sku, cost_price FROM oz_products WHERE store_id = ? AND grp = ?', [$sid, $g0['grp']]);
+$check('товары: себестоимость товара — всем размерам и уценённым', count($costs) === 4 && count(array_filter($costs, static fn($c) => (float) $c['cost_price'] === 250.0)) === 4,
+    implode(', ', array_map(static fn($c) => $c['sku'] . '=' . $c['cost_price'], $costs)));
+App\Services\OzonProducts::saveVariantCost($sid, 'o:' . $offer, 280.0);
+$c1 = DB::all('SELECT DISTINCT cost_price FROM oz_products WHERE store_id = ? AND offer_id = ?', [$sid, $offer]);
+$c2 = (float) DB::value('SELECT cost_price FROM oz_products WHERE store_id = ? AND grp = ? AND offer_id <> ? LIMIT 1', [$sid, $g0['grp'], $offer]);
+$check('товары: своя себестоимость размера', count($c1) === 1 && (float) $c1[0]['cost_price'] === 280.0 && $c2 === 250.0, '280 у размера, ' . $c2 . ' у остальных');
+App\Services\OzonProducts::saveVariantCost($sid, 'o:' . $offer, null);
+$check('товары: очистка своей — снова как у товара', (float) DB::value('SELECT cost_price FROM oz_products WHERE store_id = ? AND offer_id = ? LIMIT 1', [$sid, $offer]) === 250.0);
+$cat = App\Services\OzonCatalog::build([$sid], $settings);
+$gc = array_values(array_filter($cat['groups'], static fn($g) => $g['grp'] === $g0['grp']))[0];
+$check('товары: расчёт на 1 шт с себестоимостью', $gc['calc'] !== null && $gc['calc']['profit'] !== null && (float) $gc['calc']['cost'] === 250.0,
+    'прибыль ' . num_ru($gc['calc']['profit'] ?? 0) . ' на шт');
+$withFact = array_filter($cat['groups'], static fn($g) => $g['fact']['has'] && $g['fact']['qty'] > 0);
+$check('товары: факт за 30 дней по начислениям', count($withFact) > 0, count($withFact) . ' товаров с продажами');
+
 // Очистка
 if (!in_array('--keep', $argv, true)) {
     DB::exec('DELETE FROM stores WHERE id = ?', [$store['id']]);

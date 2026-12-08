@@ -50,17 +50,155 @@ final class OzonProducts
         if (isset($d['weight']) && is_numeric($d['weight'])) {
             $weight = (int) round((float) $d['weight'] * ((float) $d['weight'] < 100 ? 1000 : 1));
         }
-        DB::exec('INSERT INTO oz_products (store_id, sku, product_id, offer_id, name, category, brand, image, volume_l, dims, weight_g, updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+        $model = (int) (is_array($item['model_info'] ?? null) ? ($item['model_info']['model_id'] ?? 0) : 0);
+        DB::exec('INSERT INTO oz_products (store_id, sku, product_id, offer_id, name, category, brand, image, volume_l, dims, weight_g, model_id, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON DUPLICATE KEY UPDATE product_id = VALUES(product_id), offer_id = COALESCE(VALUES(offer_id), offer_id),
+              model_id = COALESCE(VALUES(model_id), model_id),
               name = COALESCE(VALUES(name), name), category = COALESCE(VALUES(category), category), brand = COALESCE(VALUES(brand), brand),
               image = COALESCE(VALUES(image), image), volume_l = COALESCE(VALUES(volume_l), volume_l), dims = COALESCE(VALUES(dims), dims),
               weight_g = COALESCE(VALUES(weight_g), weight_g), updated_at = VALUES(updated_at)', [
             $storeId, $sku, (int) ($item['id'] ?? $item['product_id'] ?? 0) ?: null, mb_substr((string) ($item['offer_id'] ?? ''), 0, 120) ?: null,
             mb_substr((string) ($item['name'] ?? ''), 0, 255) ?: null, isset($item['category_id']) ? 'category ' . $item['category_id'] : null,
             mb_substr((string) ($item['brand'] ?? ''), 0, 160) ?: null, $image !== null ? mb_substr($image, 0, 500) : null,
-            $volume, $dims, $weight, now(),
+            $volume, $dims, $weight, $model > 0 ? $model : null, now(),
         ]);
+    }
+
+    /** Характеристика «Российский размер» и «Цвет товара» в /v4/product/info/attributes. */
+    public const ATTR_SIZE = [4295];
+    public const ATTR_COLOR = [10096];
+
+    /** Модель (карточка, объединяющая размеры и цвета), размер и цвет из /v4/product/info/attributes. */
+    public static function applyAttributes(int $storeId, array $item): void
+    {
+        $val = static function (array $ids) use ($item): ?string {
+            $out = [];
+            foreach ((array) ($item['attributes'] ?? []) as $a) {
+                if (!in_array((int) ($a['id'] ?? $a['attribute_id'] ?? 0), $ids, true)) {
+                    continue;
+                }
+                foreach ((array) ($a['values'] ?? []) as $v) {
+                    $t = trim((string) (is_array($v) ? ($v['value'] ?? '') : $v));
+                    if ($t !== '') {
+                        $out[] = $t;
+                    }
+                }
+            }
+            return $out ? mb_substr(implode(', ', array_unique($out)), 0, 80) : null;
+        };
+        $model = (int) (is_array($item['model_info'] ?? null) ? ($item['model_info']['model_id'] ?? 0) : 0);
+        $args = [$model > 0 ? $model : null, $val(self::ATTR_SIZE), $val(self::ATTR_COLOR)];
+        $set = 'UPDATE oz_products SET model_id = COALESCE(?, model_id), size_name = COALESCE(?, size_name), color_name = COALESCE(?, color_name)';
+        $sku = (int) ($item['sku'] ?? 0);
+        $pid = (int) ($item['id'] ?? $item['product_id'] ?? 0);
+        if ($sku > 0) {
+            DB::exec("$set WHERE store_id = ? AND sku = ?", [...$args, $storeId, $sku]);
+        } elseif ($pid > 0) {
+            DB::exec("$set WHERE store_id = ? AND product_id = ?", [...$args, $storeId, $pid]);
+        }
+    }
+
+    /**
+     * Группы товаров: модель Ozon (карточка с размерами), иначе артикул продавца, иначе SKU.
+     * SKU с тем же артикулом (уценённые копии и т. п.) попадают в модель основного товара.
+     */
+    public static function regroup(int $storeId): void
+    {
+        $rows = DB::all('SELECT sku, offer_id, model_id, price, own_cost FROM oz_products WHERE store_id = ?', [$storeId]);
+        $offerGrp = [];
+        $offerOwn = [];
+        foreach ($rows as $r) {
+            $offer = mb_strtolower(trim((string) $r['offer_id']));
+            if ($offer === '') {
+                continue;
+            }
+            $g = (int) $r['model_id'] > 0 ? 'm:' . (int) $r['model_id'] : null;
+            // Основной товар (с ценой) задаёт модель для всех SKU этого артикула
+            $rank = ($g !== null ? 2 : 0) + ((float) $r['price'] > 0 ? 1 : 0);
+            if ($g !== null && (!isset($offerGrp[$offer]) || $rank > $offerGrp[$offer][1])) {
+                $offerGrp[$offer] = [$g, $rank];
+            }
+            if ($r['own_cost'] !== null && !isset($offerOwn[$offer])) {
+                $offerOwn[$offer] = $r['own_cost'];
+            }
+        }
+        foreach ($rows as $r) {
+            $offer = mb_strtolower(trim((string) $r['offer_id']));
+            $g = $offer !== '' ? ($offerGrp[$offer][0] ?? 'o:' . mb_substr(trim((string) $r['offer_id']), 0, 120)) : 's:' . $r['sku'];
+            $own = $offer !== '' && $r['own_cost'] === null ? ($offerOwn[$offer] ?? null) : $r['own_cost'];
+            DB::exec('UPDATE oz_products SET grp = ?, own_cost = ? WHERE store_id = ? AND sku = ?', [$g, $own, $storeId, $r['sku']]);
+        }
+    }
+
+    /** Итоговая себестоимость каждого SKU: своя у варианта, иначе — модели. Пустое значение не затирает старое. */
+    public static function applyCosts(int $storeId): void
+    {
+        DB::exec('UPDATE oz_products p LEFT JOIN oz_group_costs g ON g.store_id = p.store_id AND g.grp = p.grp
+            SET p.cost_price = COALESCE(p.own_cost, g.cost_price)
+            WHERE p.store_id = ? AND COALESCE(p.own_cost, g.cost_price) IS NOT NULL', [$storeId]);
+    }
+
+    /** Группы и себестоимость после загрузки карточек и новых SKU (из заказов и начислений). */
+    public static function refresh(int $storeId): void
+    {
+        self::regroup($storeId);
+        self::applyCosts($storeId);
+    }
+
+    /** Перенос старой себестоимости (по SKU) в модель и варианты: самая частая — на модель, отличающиеся — свои. */
+    public static function seedGroupCosts(int $storeId): void
+    {
+        self::regroup($storeId);
+        $byGrp = [];
+        foreach (DB::all('SELECT sku, offer_id, grp, cost_price FROM oz_products WHERE store_id = ? AND cost_price IS NOT NULL', [$storeId]) as $r) {
+            $byGrp[(string) $r['grp']][] = $r;
+        }
+        foreach ($byGrp as $grp => $list) {
+            if (DB::value('SELECT 1 FROM oz_group_costs WHERE store_id = ? AND grp = ?', [$storeId, $grp])) {
+                continue;
+            }
+            $freq = [];
+            foreach ($list as $r) {
+                $k = number_format((float) $r['cost_price'], 2, '.', '');
+                $freq[$k] = ($freq[$k] ?? 0) + 1;
+            }
+            arsort($freq);
+            $main = (string) array_key_first($freq);
+            DB::exec('INSERT INTO oz_group_costs (store_id, grp, cost_price, updated_at) VALUES (?,?,?,?)', [$storeId, $grp, $main, now()]);
+            foreach ($list as $r) {
+                if (number_format((float) $r['cost_price'], 2, '.', '') !== $main) {
+                    $where = trim((string) $r['offer_id']) !== '' ? 'offer_id = ?' : 'sku = ?';
+                    DB::exec("UPDATE oz_products SET own_cost = ? WHERE store_id = ? AND $where AND own_cost IS NULL",
+                        [$r['cost_price'], $storeId, trim((string) $r['offer_id']) !== '' ? $r['offer_id'] : $r['sku']]);
+                }
+            }
+        }
+        self::applyCosts($storeId);
+    }
+
+    /** Себестоимость модели (для всех размеров без своей). null — очистить. */
+    public static function saveGroupCost(int $storeId, string $grp, ?float $cost): int
+    {
+        DB::exec('INSERT INTO oz_group_costs (store_id, grp, cost_price, updated_at) VALUES (?,?,?,?)
+            ON DUPLICATE KEY UPDATE cost_price = VALUES(cost_price), updated_at = VALUES(updated_at)', [$storeId, $grp, $cost, now()]);
+        return DB::exec('UPDATE oz_products SET cost_price = COALESCE(own_cost, ?) WHERE store_id = ? AND grp = ?', [$cost, $storeId, $grp]);
+    }
+
+    /** Своя себестоимость варианта (артикула) — для всех его SKU. null — как у модели. */
+    public static function saveVariantCost(int $storeId, string $offerKey, ?float $cost): int
+    {
+        [$where, $arg] = str_starts_with($offerKey, 's:') ? ['sku = ?', (int) substr($offerKey, 2)] : ['offer_id = ?', substr($offerKey, 2)];
+        DB::exec("UPDATE oz_products SET own_cost = ? WHERE store_id = ? AND $where", [$cost, $storeId, $arg]);
+        return DB::exec("UPDATE oz_products p LEFT JOIN oz_group_costs g ON g.store_id = p.store_id AND g.grp = p.grp
+            SET p.cost_price = COALESCE(p.own_cost, g.cost_price) WHERE p.store_id = ? AND p.$where", [$storeId, $arg]);
+    }
+
+    /** Ключ варианта: артикул продавца (все SKU с ним — один вариант), иначе SKU. */
+    public static function variantKey(array $row): string
+    {
+        $offer = trim((string) ($row['offer_id'] ?? ''));
+        return $offer !== '' ? 'o:' . $offer : 's:' . (int) $row['sku'];
     }
 
     /** Кэш соответствий product_id/offer_id → sku для цен: в /v5/product/info/prices поля sku нет. */
@@ -183,7 +321,7 @@ final class OzonProducts
     }
 
     /**
-     * Товары кабинета для страницы «Товары и цены».
+     * Товары кабинета для страницы «Товары и прибыль».
      * @return array{rows: array, total: int}
      */
     public static function page(array $storeIds, string $q = '', int $limit = 100, int $offset = 0): array

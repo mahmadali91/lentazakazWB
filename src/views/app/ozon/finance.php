@@ -161,7 +161,7 @@ $metrics = ['revenue' => 'Выручка', 'profit' => 'Чистая прибы�
     <?php if ((float) $t['cost'] <= 0): ?>
       <div class="card" style="background:var(--accent-soft);border-color:transparent">
         <div class="card-title">Не указана себестоимость</div>
-        <p class="small muted">Без себестоимости прибыль завышена. Укажите её в разделе «Товары и цены» — таблицей или файлом CSV.</p>
+        <p class="small muted">Без себестоимости прибыль завышена. Укажите её в разделе «Товары и прибыль» — таблицей или файлом CSV.</p>
         <a class="btn btn-sm" href="/app/products?empty=1">Указать себестоимость</a>
       </div>
     <?php endif; ?>

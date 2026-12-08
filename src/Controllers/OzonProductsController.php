@@ -9,9 +9,9 @@ use App\Services\Plans;
 use App\Services\OzonProducts;
 use App\Services\StoreService;
 use App\Services\OzonUnitEcon;
+use App\Services\OzonCatalog;
 
-/** Товары и цены: себестоимость, тарифы Ozon, маржа, «цена под маржу». */
-/** Товары Ozon: себестоимость по SKU, тарифы Ozon, «цены под маржу» (выбран магазин Ozon). */
+/** Товары Ozon: модели с размерами, себестоимость, юнит-экономика и факт по начислениям, «цены под маржу». */
 final class OzonProductsController
 {
     /** @return array{0: array, 1: array, 2: int[]} кабинет, тариф, id магазинов */
@@ -29,56 +29,26 @@ final class OzonProductsController
         [$account, $plan, $storeIds] = $this->context();
         $q = mb_substr((string) input('q', ''), 0, 100);
         $onlyEmpty = (string) input('empty', '') === '1';
-        $page = max(1, (int) input('page', 1));
-        $per = 100;
-
-        if ($onlyEmpty) {
-            $ids = $storeIds ? implode(',', array_map('intval', $storeIds)) : '0';
-            $where = "pr.store_id IN ($ids) AND pr.cost_price IS NULL";
-            $total = (int) DB::value("SELECT COUNT(*) FROM oz_products pr WHERE $where");
-            $products = DB::all("SELECT pr.*, s.name AS store_name FROM oz_products pr JOIN stores s ON s.id = pr.store_id
-                WHERE $where ORDER BY pr.name LIMIT " . $per . ' OFFSET ' . (($page - 1) * $per));
-        } else {
-            $res = OzonProducts::page($storeIds, $q, $per, ($page - 1) * $per);
-            $products = $res['rows'];
-            $total = $res['total'];
-        }
-
         $settings = OzonUnitEcon::settings($account);
-        $target = (float) ($settings['margin'] ?? 10);
+        $cat = OzonCatalog::build($storeIds, $settings, $q, $onlyEmpty);
         $stores = [];
         foreach (DB::all('SELECT * FROM stores WHERE id IN (' . ($storeIds ? implode(',', array_map('intval', $storeIds)) : '0') . ')') as $s) {
             $stores[(int) $s['id']] = $s;
         }
-        foreach ($products as &$p) {
-            $p['calc'] = OzonUnitEcon::priceCases($p, $stores[(int) $p['store_id']] ?? [], $settings, $target);
-            $p['sold30'] = (int) ($p['sold30'] ?? 0);
-            $p['revenue30'] = (float) ($p['revenue30'] ?? 0);
-            $p['margin_fbo'] = $p['calc']['fbo']['margin'];
-            $p['margin_fbs'] = $p['calc']['fbs']['margin'];
-        }
-        unset($p);
-
-        $in = $storeIds ? implode(',', array_map('intval', $storeIds)) : '0';
-        $withCost = (int) DB::value("SELECT COUNT(*) FROM oz_products WHERE store_id IN ($in) AND cost_price IS NOT NULL");
-        $totalAll = (int) DB::value("SELECT COUNT(*) FROM oz_products WHERE store_id IN ($in)");
-
         return view('app/ozon/products', [
-            'title'       => 'Товары и цены',
+            'title'       => 'Товары и прибыль',
             'user'        => $user,
             'plan'        => $plan,
-            'products'    => $products,
+            'groups'      => $cat['groups'],
+            'total'       => $cat['total'],
+            'withCost'    => $cat['with_cost'],
+            'factFrom'    => $cat['fact_from'],
+            'factTo'      => $cat['fact_to'],
             'settings'    => $settings,
-            'target'      => $target,
             'canEdit'     => Auth::canEdit() && !empty($plan['profit']),
             'canSettings' => !Auth::isMember() && !empty($plan['profit']),
             'q'           => $q,
             'onlyEmpty'   => $onlyEmpty,
-            'page'        => $page,
-            'per'         => $per,
-            'total'       => $total,
-            'totalAll'    => $totalAll,
-            'withCost'    => $withCost,
             'multi'       => count($storeIds) > 1,
             'stores'      => $stores,
             'nav'         => 'products',
@@ -166,40 +136,50 @@ final class OzonProductsController
         return $v === '' || !is_numeric($v) ? null : max(0.0, round((float) $v, 2));
     }
 
-    /** Сохранение себестоимости: ключи полей вида "storeId_sku". */
+    /** Ключ поля формы: магазин и шестнадцатеричная запись группы/артикула (в имени поля нельзя скобки и точки). */
+    public static function fieldKey(int $storeId, string $key): string
+    {
+        return $storeId . '_' . bin2hex($key);
+    }
+
+    /** @return array{0: int, 1: string}|null */
+    private static function parseKey(string $key, array $storeIds): ?array
+    {
+        if (!preg_match('/^(\d+)_([0-9a-f]+)$/', $key, $m) || !in_array((int) $m[1], $storeIds, true) || strlen($m[2]) % 2) {
+            return null;
+        }
+        $v = (string) hex2bin($m[2]);
+        return $v !== '' && preg_match('/^[mos]:/', $v) ? [(int) $m[1], $v] : null;
+    }
+
+    /**
+     * Сохранение себестоимости: g[ключ] — модель (для всех размеров), v[ключ] — свой размер/вариант
+     * (пусто — как у модели). Старые поля cost[магазин_SKU] тоже принимаются.
+     */
     public function save(): never
     {
         [, $storeIds] = $this->requireEdit();
-        $costs = (array) ($_POST['cost'] ?? []);
         $updated = 0;
-        foreach ($costs as $key => $cost) {
-            if (!preg_match('/^(\d+)_(\d+)$/', (string) $key, $m) || !in_array((int) $m[1], $storeIds, true)) {
-                continue;
+        foreach ((array) ($_POST['g'] ?? []) as $key => $cost) {
+            if ($k = self::parseKey((string) $key, $storeIds)) {
+                $updated += OzonProducts::saveGroupCost($k[0], $k[1], self::num($cost));
             }
-            $updated += DB::exec('UPDATE oz_products SET cost_price = ? WHERE store_id = ? AND sku = ?',
-                [self::num($cost), (int) $m[1], (int) $m[2]]);
         }
-        // Сохранение из таблицы без перезагрузки страницы: отвечаем новой маржой строки
-        if (str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json')) {
-            $account = Auth::account();
-            $settings = OzonUnitEcon::settings($account);
-            $target = (float) ($settings['margin'] ?? 10);
-            $out = [];
-            foreach (array_keys($costs) as $key) {
-                if (!preg_match('/^(\d+)_(\d+)$/', (string) $key, $m) || !in_array((int) $m[1], $storeIds, true)) {
-                    continue;
-                }
-                $p = DB::one('SELECT * FROM oz_products WHERE store_id = ? AND sku = ?', [(int) $m[1], (int) $m[2]]);
-                $store = DB::one('SELECT * FROM stores WHERE id = ?', [(int) $m[1]]) ?: [];
-                if ($p) {
-                    $c = OzonUnitEcon::priceCases($p, $store, $settings, $target);
-                    $out[$key] = ['cost' => $p['cost_price'] !== null ? (float) $p['cost_price'] : null, 'fbo' => $c['fbo']['margin'], 'fbs' => $c['fbs']['margin']];
+        foreach ((array) ($_POST['v'] ?? []) as $key => $cost) {
+            if ($k = self::parseKey((string) $key, $storeIds)) {
+                $updated += OzonProducts::saveVariantCost($k[0], $k[1], self::num($cost));
+            }
+        }
+        foreach ((array) ($_POST['cost'] ?? []) as $key => $cost) {
+            if (preg_match('/^(\d+)_(\d+)$/', (string) $key, $m) && in_array((int) $m[1], $storeIds, true)) {
+                $row = DB::one('SELECT sku, offer_id FROM oz_products WHERE store_id = ? AND sku = ?', [(int) $m[1], (int) $m[2]]);
+                if ($row) {
+                    $updated += OzonProducts::saveVariantCost((int) $m[1], OzonProducts::variantKey($row), self::num($cost));
                 }
             }
-            json_response(['ok' => true, 'items' => $out]);
         }
-        flash('success', 'Сохранено. Изменено товаров: ' . $updated . '.');
-        redirect('/app/products?' . http_build_query(['q' => input('q', ''), 'empty' => input('empty', '')]));
+        flash('success', 'Себестоимость сохранена. Обновлено SKU: ' . $updated . '.');
+        redirect('/app/products?' . http_build_query(array_filter(['q' => input('q', ''), 'empty' => input('empty', '')])));
     }
 
     /** Целевая маржа и общие ставки расчёта (владелец кабинета). */
@@ -213,41 +193,45 @@ final class OzonProductsController
         redirect(preg_match('#^/app/[a-z/]*(\?[\w=&%.\-]*)?$#', $back) ? $back : '/app/products');
     }
 
-    /** Шаблон/выгрузка себестоимости в CSV (Excel). */
+    /** Выгрузка себестоимости в CSV (Excel): строка товара (все размеры) и строки размеров. */
     public function export(): never
     {
-        [, $plan, $storeIds] = $this->context();
+        [$account, $plan, $storeIds] = $this->context();
         if (empty($plan['export'])) {
             flash('error', 'Выгрузка в Excel доступна на тарифах ' . Plans::namesWith('export') . '.');
             redirect('/app/billing');
         }
-        $in = $storeIds ? implode(',', array_map('intval', $storeIds)) : '0';
+        $cat = OzonCatalog::build($storeIds, OzonUnitEcon::settings($account));
         header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="sebestoimost_' . date('Y-m-d') . '.csv"');
+        header('Content-Disposition: attachment; filename="sebestoimost_ozon_' . date('Y-m-d') . '.csv"');
         $out = fopen('php://output', 'w');
         fwrite($out, "\xEF\xBB\xBF");
-        fputcsv($out, ['SKU', 'Артикул продавца', 'Товар', 'Магазин', 'Цена, ' . currency_sign(), 'Себестоимость, ' . currency_sign(), 'Маржа FBO, %', 'Маржа FBS, %'], ';');
-        $settings = OzonUnitEcon::settings(Auth::account());
-        $target = (float) $settings['margin'];
-        $stores = [];
-        foreach (DB::all("SELECT * FROM stores WHERE id IN ($in)") as $s) {
-            $stores[(int) $s['id']] = $s;
-        }
-        foreach (DB::all("SELECT pr.*, s.name AS store_name FROM oz_products pr JOIN stores s ON s.id = pr.store_id WHERE pr.store_id IN ($in) ORDER BY pr.name") as $p) {
-            $c = OzonUnitEcon::priceCases($p, $stores[(int) $p['store_id']] ?? [], $settings, $target);
-            fputcsv($out, [
-                $p['sku'], $p['offer_id'], $p['name'], $p['store_name'],
-                $p['price'] !== null ? str_replace('.', ',', (string) (float) $p['price']) : '',
-                $p['cost_price'] !== null ? str_replace('.', ',', (string) (float) $p['cost_price']) : '',
-                $c['fbo']['margin'] !== null ? str_replace('.', ',', (string) $c['fbo']['margin']) : '',
-                $c['fbs']['margin'] !== null ? str_replace('.', ',', (string) $c['fbs']['margin']) : '',
-            ], ';');
+        $cs = currency_sign();
+        fputcsv($out, ['Ключ', 'Артикул продавца', 'SKU', 'Товар', 'Магазин', 'Размер', 'Цвет', 'Себестоимость, ' . $cs,
+            'Прибыль на 1 шт (расчёт), ' . $cs, 'Чистая прибыль за 30 дн, ' . $cs], ';');
+        $num = static fn($v) => $v !== null ? str_replace('.', ',', (string) (float) $v) : '';
+        foreach ($cat['groups'] as $g) {
+            // Строка товара — себестоимость для всех размеров; ниже — размеры (пусто — как у товара)
+            fputcsv($out, [$g['grp'], $g['multi'] ? '' : $g['offer_id'], $g['multi'] ? '' : implode(' ', array_column($g['variants'][0]['skus'], 'sku')),
+                $g['name'], $g['store_name'], $g['multi'] ? 'все размеры' : (string) $g['variants'][0]['size'], $g['multi'] ? '' : (string) $g['variants'][0]['color'],
+                $num($g['multi'] ? $g['group_cost'] : ($g['variants'][0]['own_cost'] ?? $g['group_cost'])),
+                $num($g['calc']['profit'] ?? null), $g['fact']['has'] ? $num($g['fact']['profit']) : ''], ';');
+            if ($g['multi']) {
+                foreach ($g['variants'] as $v) {
+                    fputcsv($out, [$v['key'], $v['offer_id'], implode(' ', array_column($v['skus'], 'sku')), $v['name'], $g['store_name'],
+                        (string) $v['size'], (string) $v['color'], $num($v['own_cost']), $num($v['calc']['profit'] ?? null),
+                        $v['fact']['has'] ? $num($v['fact']['profit']) : ''], ';');
+                }
+            }
         }
         fclose($out);
         exit;
     }
 
-    /** Загрузка себестоимости из CSV: SKU или артикул продавца + себестоимость. */
+    /**
+     * Загрузка себестоимости из CSV. Первая колонка — ключ из выгрузки (товар «m:…»/«o:…» — для всех размеров,
+     * размер — его артикул), SKU или артикул продавца. Если у товара один размер — себестоимость ставится товару.
+     */
     public function import(): never
     {
         [, $storeIds] = $this->requireEdit();
@@ -269,6 +253,7 @@ final class OzonProductsController
         foreach ($header as $i => $h) {
             if (str_contains(mb_strtolower((string) $h), 'себест')) {
                 $costCol = $i;
+                break;
             }
         }
         $updated = 0;
@@ -276,23 +261,47 @@ final class OzonProductsController
         foreach ($lines as $line) {
             $row = str_getcsv($line, $delimiter);
             $key = trim((string) ($row[0] ?? ''));
-            $cost = self::num($row[$costCol] ?? '');
-            if ($key === '' || $cost === null) {
+            $raw = trim((string) ($row[$costCol] ?? ''));
+            if ($key === '') {
                 continue;
             }
-            $n = ctype_digit($key)
-                ? (int) DB::value("SELECT COUNT(*) FROM oz_products WHERE store_id IN ($in) AND sku = ?", [$key])
-                : (int) DB::value("SELECT COUNT(*) FROM oz_products WHERE store_id IN ($in) AND offer_id = ?", [$key]);
-            if ($n) {
-                DB::exec(ctype_digit($key)
-                    ? "UPDATE oz_products SET cost_price = ? WHERE store_id IN ($in) AND sku = ?"
-                    : "UPDATE oz_products SET cost_price = ? WHERE store_id IN ($in) AND offer_id = ?", [$cost, $key]);
-                $updated += $n;
-            } else {
+            $cost = self::num($raw);
+            // Пустая себестоимость в файле — не трогаем (как в выгрузке: пусто у размера — «как у товара»)
+            if ($cost === null) {
+                continue;
+            }
+            if (preg_match('/^m:\d+$|^o:.+|^s:\d+$/u', $key) && DB::value("SELECT 1 FROM oz_products WHERE store_id IN ($in) AND grp = ? LIMIT 1", [$key])) {
+                foreach (DB::all("SELECT DISTINCT store_id FROM oz_products WHERE store_id IN ($in) AND grp = ?", [$key]) as $st) {
+                    $updated += OzonProducts::saveGroupCost((int) $st['store_id'], $key, $cost);
+                }
+                continue;
+            }
+            if (str_starts_with($key, 'o:')) {
+                $key = substr($key, 2);
+            }
+            $found = ctype_digit($key)
+                ? DB::all("SELECT store_id, sku, offer_id, grp FROM oz_products WHERE store_id IN ($in) AND (sku = ? OR offer_id = ?)", [$key, $key])
+                : DB::all("SELECT store_id, sku, offer_id, grp FROM oz_products WHERE store_id IN ($in) AND offer_id = ?", [$key]);
+            if (!$found) {
                 $missed++;
+                continue;
+            }
+            $done = [];
+            foreach ($found as $p) {
+                $vk = OzonProducts::variantKey($p);
+                if (isset($done[$p['store_id'] . $vk])) {
+                    continue;
+                }
+                $done[$p['store_id'] . $vk] = true;
+                // Один размер у товара — себестоимость товара; несколько — своя у этого размера
+                $variants = (int) DB::value("SELECT COUNT(DISTINCT COALESCE(NULLIF(offer_id, ''), sku)) FROM oz_products WHERE store_id = ? AND grp = ?",
+                    [$p['store_id'], $p['grp']]);
+                $updated += $variants <= 1 && (string) $p['grp'] !== ''
+                    ? OzonProducts::saveGroupCost((int) $p['store_id'], (string) $p['grp'], $cost)
+                    : OzonProducts::saveVariantCost((int) $p['store_id'], $vk, $cost);
             }
         }
-        flash('success', 'Загружено: обновлено товаров — ' . $updated . ($missed ? ', не найдено строк — ' . $missed : '') . '.');
+        flash('success', 'Загружено: обновлено SKU — ' . $updated . ($missed ? ', не найдено строк — ' . $missed : '') . '.');
         redirect('/app/products');
     }
 }

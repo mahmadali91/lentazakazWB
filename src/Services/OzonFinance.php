@@ -453,6 +453,22 @@ final class OzonFinance
         }
         $totals['tax'] = round($tax, 2);
         $totals['vat'] = round($vat, 2);
+        // Налог по SKU — от налоговой базы его продаж, по ставкам магазина
+        if ($withSku && $accrualSrc) {
+            foreach (DB::all("SELECT store_id, sku, COALESCE(SUM(" . self::taxBaseSql() . "),0) base FROM oz_accruals
+                WHERE store_id IN ($in) AND day BETWEEN ? AND ? AND kind = 'sale' GROUP BY store_id, sku", [$from, $to]) as $r) {
+                $sku = (int) $r['sku'];
+                if (!isset($bySku[$sku])) {
+                    continue;
+                }
+                $st = $stores[(int) $r['store_id']] ?? [];
+                $base = (float) $r['base'];
+                $vatPct = (float) ($st['vat_rate'] ?? 0);
+                $v = $vatPct > 0 ? $base * $vatPct / (100 + $vatPct) : 0.0;
+                $bySku[$sku]['vat'] = round((float) $bySku[$sku]['vat'] + $v, 2);
+                $bySku[$sku]['tax'] = round((float) $bySku[$sku]['tax'] + ($base - $v) * (float) ($st['tax_rate'] ?? 6) / 100, 2);
+            }
+        }
 
         // Операционные расходы (ручные) и фиксированные недельные расходы магазинов
         $expenses = 0.0;
@@ -518,7 +534,8 @@ final class OzonFinance
     private static function blankSku(int $sku): array
     {
         return ['sku' => $sku, 'revenue' => 0.0, 'returns' => 0.0, 'commission' => 0.0, 'bonus' => 0.0, 'stars' => 0.0,
-            'coinvest' => 0.0, 'compensation' => 0.0, 'categories' => [], 'qty' => 0, 'disposed_qty' => 0, 'cost' => 0.0, 'profit' => 0.0, 'margin' => 0.0];
+            'coinvest' => 0.0, 'compensation' => 0.0, 'categories' => [], 'qty' => 0, 'disposed_qty' => 0, 'cost' => 0.0, 'tax' => 0.0, 'vat' => 0.0,
+            'profit' => 0.0, 'margin' => 0.0];
     }
 
     /** Итоговая сумма категорий, «К оплате» и прибыль для набора строк. */
@@ -550,7 +567,7 @@ final class OzonFinance
         $s['fees_total'] = round($fees, 2);
         $s['payout'] = round((float) $s['revenue'] + (float) $s['returns'] + (float) $s['commission'] + $fees
             + (float) $s['stars'] + (float) $s['compensation'], 2);
-        $s['profit'] = round($s['payout'] - (float) $s['cost'], 2);
+        $s['profit'] = round($s['payout'] - (float) $s['cost'] - (float) ($s['tax'] ?? 0) - (float) ($s['vat'] ?? 0), 2);
         $rev = (float) $s['revenue'] + (float) $s['returns'];
         $s['margin'] = $rev > 0 ? round($s['profit'] / $rev * 100, 1) : 0.0;
         return $s;
