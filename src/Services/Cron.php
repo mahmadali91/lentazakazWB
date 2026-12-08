@@ -61,6 +61,7 @@ final class Cron
             Telegram::processUpdates();
             Max::processUpdates();
             Telegram::notifyOrders();
+            Telegram::notifyOzon();
             self::remindExpiring();
             self::cleanup();
         } finally {

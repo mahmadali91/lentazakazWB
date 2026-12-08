@@ -70,8 +70,8 @@ final class FeedController
 
     public function index(): string
     {
-        if ($oz = OzonController::maybe('feed')) {
-            return $oz;
+        if (StoreService::currentMarketplace() === 'ozon') {
+            return (new OzonFeedController())->index();
         }
         $user = Auth::require();
         $account = Auth::account();

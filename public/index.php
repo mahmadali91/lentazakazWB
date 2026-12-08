@@ -11,6 +11,8 @@ require dirname(__DIR__) . '/src/bootstrap.php';
 use App\Controllers\AccountController;
 use App\Controllers\AdminController;
 use App\Controllers\ApiController;
+use App\Controllers\OzonApiController;
+use App\Controllers\OzonFeedController;
 use App\Controllers\ApiKeysController;
 use App\Controllers\ApiV1Controller;
 use App\Controllers\AuthController;
@@ -108,6 +110,7 @@ $r->post('/reset', [AuthController::class, 'reset']);
 // Кабинет
 $r->get('/app', [FeedController::class, 'index']);
 $r->get('/app/export', [FeedController::class, 'export']);
+$r->get('/app/ozon/export', [OzonFeedController::class, 'export']);
 $r->get('/app/stores', [StoreController::class, 'index']);
 $r->post('/app/stores', [StoreController::class, 'create']);
 $r->post('/app/stores/{id}/token', [StoreController::class, 'updateToken']);
@@ -172,6 +175,8 @@ $r->post('/app/finance/expenses/{id}/delete', [FinanceController::class, 'delete
 // JSON для живой ленты
 $r->get('/api/feed', [ApiController::class, 'feed']);
 $r->get('/api/feed/updates', [ApiController::class, 'updates']);
+$r->get('/api/oz/feed', [OzonApiController::class, 'feed']);
+$r->get('/api/oz/feed/updates', [OzonApiController::class, 'updates']);
 
 // Внешнее API по ключу (только чтение) и MCP-сервер для Claude
 $r->get('/api/v1', [ApiV1Controller::class, 'index']);
