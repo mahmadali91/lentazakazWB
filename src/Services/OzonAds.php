@@ -15,7 +15,8 @@ use App\Ozon\OzonException;
  * создаётся сервисный аккаунт, у него client_id (похож на адрес почты) и client_secret.
  * Токен живёт ~30 минут — обмениваем его по client_credentials и кэшируем в stores.perf_token.
  *
- * Берём статистику по товарам «Оплата за клик» (/api/client/statistics/products/sku) за последние 7 дней:
+ * Берём статистику по товарам «Оплата за клик» (/api/client/statistics/products/sku) за вчера и сегодня
+ * (Ozon не отдаёт по этому методу более ранние дни):
  * расход, клики, заказы, выручку — по каждому SKU. Эти данные нужны для строки «Реклама на SKU» в финансах.
  */
 final class OzonAds
@@ -65,7 +66,7 @@ final class OzonAds
     }
 
     /**
-     * Синхронизация рекламы: последние 7 дней, по кампаниям и SKU.
+     * Синхронизация рекламы: вчера и сегодня, по кампаниям и SKU.
      * @return int число строк
      */
     public static function sync(array $store): int
@@ -92,26 +93,28 @@ final class OzonAds
             throw $e;
         }
 
-        $from = date('Y-m-d', time() - 7 * 86400);
-        $to = date('Y-m-d');
+        // Ozon отдаёт статистику по SKU только за вчера и сегодня (dateFrom не раньше вчерашнего дня),
+        // поэтому каждый день запрашиваем эти два дня по отдельности — история копится с момента подключения.
         $rows = [];
         $ids = array_keys($campaigns);
-        foreach (array_chunk($ids ?: [''], 50) as $chunk) {
-            if ($chunk === ['']) {
-                continue;
-            }
-            try {
-                $resp = $oz->perfProductsSku(array_values($chunk), $from, $to);
-                foreach ((array) ($resp['rows'] ?? []) as $r) {
-                    $rows[] = $r;
+        foreach ([date('Y-m-d', strtotime('yesterday')), date('Y-m-d')] as $day) {
+            foreach (array_chunk($ids, 50) as $chunk) {
+                try {
+                    $resp = $oz->perfProductsSku(array_values($chunk), $day, $day);
+                    foreach ((array) ($resp['rows'] ?? []) as $r) {
+                        if (empty($r['date'])) {
+                            $r['date'] = $day;
+                        }
+                        $rows[] = $r;
+                    }
+                } catch (OzonException $e) {
+                    if ($e->isRateLimit()) {
+                        break 2;
+                    }
+                    throw $e;
                 }
-            } catch (OzonException $e) {
-                if ($e->isRateLimit()) {
-                    break;
-                }
-                throw $e;
+                usleep(200000);
             }
-            usleep(200000);
         }
 
         $count = 0;

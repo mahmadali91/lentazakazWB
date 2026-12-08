@@ -1594,6 +1594,10 @@ function mz_perf_products_sku(array $input): array
         $to = $swap;
     }
 
+    // Как в Ozon: период — только сегодня или вчера
+    if ($from < (int) strtotime('yesterday')) {
+        mz_fail(400, 'date range must contain only today or yesterday (' . date('d.m.Y H:i') . ')', 3);
+    }
     $catalog = array_slice(mz_products(), 0, 6);
     $rows = [];
     $day = (int) strtotime(date('Y-m-d', $from));

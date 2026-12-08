@@ -9,7 +9,7 @@ namespace App\Core;
  */
 final class Migrator
 {
-    public const VERSION = 25;
+    public const VERSION = 26;
 
     private const AD_PAYMENTS_DDL = "CREATE TABLE IF NOT EXISTS wb_ad_payments (
         store_id    INT UNSIGNED NOT NULL,
@@ -370,6 +370,12 @@ final class Migrator
                 // Пересчёт сумм в рубли по курсу ЦБ: настройка кабинета и кэш курсов
                 self::addColumn('users', 'show_rub', 'TINYINT(1) NOT NULL DEFAULT 0');
                 self::run(self::FX_DDL);
+            }
+            if ($version < 26) {
+                // Реклама Ozon: статистика по SKU — только за вчера и сегодня. Сбрасываем отложенный повтор
+                // и убираем ошибку «date range must contain only today or yesterday» с карточки магазина.
+                DB::exec("UPDATE stores SET ads_next_at = NULL WHERE marketplace = 'ozon'");
+                DB::exec("UPDATE stores SET last_error = NULL, last_error_at = NULL WHERE marketplace = 'ozon' AND last_error LIKE '%today or yesterday%'");
             }
             if ($version < 25) {
                 // Прочие расходы — по площадке: общие расходы без магазина не считаются дважды в финансах WB и Ozon

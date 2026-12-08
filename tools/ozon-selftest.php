@@ -25,6 +25,7 @@ require dirname(__DIR__) . '/src/bootstrap.php';
 use App\Core\Config;
 use App\Core\DB;
 use App\Core\Migrator;
+use App\Services\OzonAds;
 use App\Services\OzonFinance;
 use App\Services\Plans;
 use App\Services\OzonPostings;
@@ -185,6 +186,18 @@ $skuRows = OzonFinance::sku([$store['id']], $from, $to, 'profit', 100);
 $check('прибыль по SKU с ABC', !empty($skuRows['rows']) && !empty($skuRows['abc_revenue']), count($skuRows['rows']) . ' SKU');
 $postRows = OzonFinance::postings([$store['id']], $from, $to, 50);
 $check('детализация по отправлениям', !empty($postRows['rows']), count($postRows['rows']) . ' отправлений');
+
+// Реклама (Performance API): Ozon отдаёт статистику по SKU только за вчера и сегодня
+OzonAds::connect($store, 'selftest@advertising.performance.ozon.ru', 'selftest-secret');
+$store = DB::one('SELECT * FROM stores WHERE id = ?', [$store['id']]);
+try {
+    $adsRows = OzonAds::sync($store);
+    $adsDays = DB::all('SELECT DISTINCT day FROM oz_ads WHERE store_id = ? ORDER BY day', [$store['id']]);
+    $okDays = array_diff(array_column($adsDays, 'day'), [date('Y-m-d', strtotime('yesterday')), date('Y-m-d')]) === [];
+    $check('реклама: строки по SKU за вчера и сегодня', $adsRows > 0 && $okDays, $adsRows . ' строк, дни ' . implode(', ', array_column($adsDays, 'day')));
+} catch (\Throwable $e) {
+    $check('реклама: строки по SKU за вчера и сегодня', false, $e->getMessage());
+}
 
 // Очистка
 if (!in_array('--keep', $argv, true)) {
