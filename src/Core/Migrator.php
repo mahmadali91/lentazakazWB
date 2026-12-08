@@ -9,7 +9,7 @@ namespace App\Core;
  */
 final class Migrator
 {
-    public const VERSION = 26;
+    public const VERSION = 27;
 
     private const AD_PAYMENTS_DDL = "CREATE TABLE IF NOT EXISTS wb_ad_payments (
         store_id    INT UNSIGNED NOT NULL,
@@ -370,6 +370,11 @@ final class Migrator
                 // Пересчёт сумм в рубли по курсу ЦБ: настройка кабинета и кэш курсов
                 self::addColumn('users', 'show_rub', 'TINYINT(1) NOT NULL DEFAULT 0');
                 self::run(self::FX_DDL);
+            }
+            if ($version < 27) {
+                // Отчёт о реализации Ozon: месяц без строк раньше считался загруженным и больше не запрашивался
+                // (так пропал ноябрь 2026) — перезапрашиваем отчёты за прошлые месяцы.
+                DB::exec("UPDATE stores SET real_state = NULL, fin_next_at = NULL WHERE marketplace = 'ozon'");
             }
             if ($version < 26) {
                 // Реклама Ozon: статистика по SKU — только за вчера и сегодня. Сбрасываем отложенный повтор

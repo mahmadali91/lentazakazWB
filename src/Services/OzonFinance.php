@@ -160,6 +160,42 @@ final class OzonFinance
     }
 
     /**
+     * С 1 декабря 2026 Ozon отменил баллы за скидки и поменял расчёт вознаграждения.
+     * До этой даты в начислении «Реализация»: sale_amount — цена продавца, bonus — баллы за скидки
+     * (уже внутри sale_amount), commission — вознаграждение Ozon.
+     * С этой даты: sale_amount — часть, оплаченная покупателем, bonus — доплата Ozon продавцу,
+     * а вознаграждение Ozon уже вычтено из (sale_amount + bonus); в commission остаётся только небольшой сбор.
+     * Ниже — SQL-выражения, которые приводят оба вида к одной схеме: выручка по цене продавца,
+     * комиссия Ozon (вся), баллы (только до декабря) и налоговая база (сколько заплатил покупатель).
+     */
+    public const NEW_SCHEME_FROM = '2026-12-01';
+
+    private static function revSql(): string
+    {
+        $d = self::NEW_SCHEME_FROM;
+        return "(CASE WHEN day >= '$d' THEN (CASE WHEN seller_price > 0 AND qty > 0 AND sale_amount + bonus > 0 THEN seller_price * qty
+            WHEN seller_price > 0 AND qty > 0 AND sale_amount + bonus < 0 THEN -seller_price * qty ELSE sale_amount + bonus END) ELSE sale_amount END)";
+    }
+
+    private static function commSql(): string
+    {
+        $d = self::NEW_SCHEME_FROM;
+        return "(CASE WHEN day >= '$d' THEN sale_amount + bonus + commission - " . self::revSql() . "
+            ELSE (CASE WHEN commission <> 0 THEN commission ELSE sale_commission END) END)";
+    }
+
+    private static function bonusSql(): string
+    {
+        return "(CASE WHEN day >= '" . self::NEW_SCHEME_FROM . "' THEN 0 ELSE bonus END)";
+    }
+
+    /** Налоговая база — цена реализации (сколько заплатил покупатель), как в таблице «Налоговая база». */
+    private static function taxBaseSql(): string
+    {
+        return "(CASE WHEN day >= '" . self::NEW_SCHEME_FROM . "' THEN sale_amount ELSE sale_amount - bonus - coinvestment END)";
+    }
+
+    /**
      * @param bool $withSku считать ли разбивку по SKU (для страницы финансов она не нужна)
      */
     private static function aggregate(array $storeIds, string $from, string $to, ?int $userId, bool $withSku): array
@@ -193,8 +229,8 @@ final class OzonFinance
         if ($accrualSrc) {
             // Реализация и комиссия из строк «sale»
             $sale = DB::all("SELECT DATE_FORMAT(day, '%Y-%m') ym, sku,
-                    COALESCE(SUM(sale_amount),0) rev, COALESCE(SUM(CASE WHEN commission <> 0 THEN commission ELSE sale_commission END),0) comm,
-                    COALESCE(SUM(bonus),0) bonus, COALESCE(SUM(coinvestment),0) coinv, COALESCE(SUM(sale_price),0) price_sum,
+                    COALESCE(SUM(" . self::revSql() . "),0) rev, COALESCE(SUM(" . self::commSql() . "),0) comm,
+                    COALESCE(SUM(" . self::bonusSql() . "),0) bonus, COALESCE(SUM(coinvestment),0) coinv, COALESCE(SUM(sale_price),0) price_sum,
                     COALESCE(SUM(qty),0) qty, COUNT(*) n
                 FROM oz_accruals WHERE store_id IN ($in) AND day BETWEEN ? AND ? AND kind = 'sale'
                 GROUP BY ym, sku", [$from, $to]);
@@ -357,28 +393,22 @@ final class OzonFinance
         }
         $totals['cost'] = round($cost, 2);
 
-        // Налог и НДС — по каждому магазину от его выручки
+        // Налог и НДС — по каждому магазину от налоговой базы (цена реализации, как в таблице)
         $tax = 0.0;
         $vat = 0.0;
         $stores = [];
         foreach (DB::all("SELECT id, tax_rate, vat_rate, weekly_expense FROM stores WHERE id IN ($in)") as $s) {
             $stores[(int) $s['id']] = $s;
         }
-        $revByStore = [];
-        foreach (DB::all("SELECT store_id, COALESCE(SUM(sale_amount),0) rev FROM oz_accruals
-            WHERE store_id IN ($in) AND day BETWEEN ? AND ? AND kind = 'sale' GROUP BY store_id", [$from, $to]) as $r) {
-            $revByStore[(int) $r['store_id']] = (float) $r['rev'];
-        }
-        foreach ($stores as $sid => $s) {
-            if (!isset($revByStore[$sid])) {
-                continue;
+        foreach (self::taxByPeriod($in, $from, $to, "DATE_FORMAT(day, '%Y-%m')") as $ym => $t) {
+            $tax += $t['tax'];
+            $vat += $t['vat'];
+            $totals['tax_base'] += $t['base'];
+            if (isset($months[$ym])) {
+                $months[$ym]['tax'] = round($t['tax'], 2);
+                $months[$ym]['vat'] = round($t['vat'], 2);
+                $months[$ym]['tax_base'] = round($t['base'], 2);
             }
-            $base = $revByStore[$sid];
-            $vatPct = (float) ($s['vat_rate'] ?? 0);
-            $taxPct = (float) ($s['tax_rate'] ?? 6);
-            $v = $vatPct > 0 ? $base * $vatPct / (100 + $vatPct) : 0.0;
-            $vat += $v;
-            $tax += ($base - $v) * $taxPct / 100;
         }
         $totals['tax'] = round($tax, 2);
         $totals['vat'] = round($vat, 2);
@@ -438,7 +468,7 @@ final class OzonFinance
     {
         return [
             'revenue' => 0.0, 'returns' => 0.0, 'commission' => 0.0, 'bonus' => 0.0, 'stars' => 0.0, 'coinvest' => 0.0,
-            'compensation' => 0.0, 'categories' => [], 'qty' => 0, 'orders' => 0, 'cost' => 0.0, 'tax' => 0.0, 'vat' => 0.0,
+            'compensation' => 0.0, 'categories' => [], 'qty' => 0, 'orders' => 0, 'cost' => 0.0, 'tax' => 0.0, 'vat' => 0.0, 'tax_base' => 0.0,
             'expenses' => 0.0, 'weekly_expenses' => 0.0, 'payout' => 0.0, 'profit' => 0.0, 'margin' => 0.0,
         ];
     }
@@ -566,14 +596,41 @@ final class OzonFinance
         return ['group' => $group, 'rows' => array_values($rows), 'metrics' => self::METRICS, 'source' => $a['source']];
     }
 
+    /**
+     * Налог и НДС по периодам: от налоговой базы каждого магазина по его ставкам.
+     * @return array<string, array{tax: float, vat: float, base: float}>
+     */
+    private static function taxByPeriod(string $in, string $from, string $to, string $periodExpr): array
+    {
+        $rates = [];
+        foreach (DB::all("SELECT id, tax_rate, vat_rate FROM stores WHERE id IN ($in)") as $st) {
+            $rates[(int) $st['id']] = $st;
+        }
+        $out = [];
+        foreach (DB::all("SELECT store_id, $periodExpr p, COALESCE(SUM(" . self::taxBaseSql() . "),0) base FROM oz_accruals
+            WHERE store_id IN ($in) AND day BETWEEN ? AND ? AND kind = 'sale' GROUP BY store_id, p", [$from, $to]) as $r) {
+            $st = $rates[(int) $r['store_id']] ?? [];
+            $base = (float) $r['base'];
+            $vatPct = (float) ($st['vat_rate'] ?? 0);
+            $taxPct = (float) ($st['tax_rate'] ?? 6);
+            $v = $vatPct > 0 ? $base * $vatPct / (100 + $vatPct) : 0.0;
+            $p = (string) $r['p'];
+            $out[$p] ??= ['tax' => 0.0, 'vat' => 0.0, 'base' => 0.0];
+            $out[$p]['tax'] += ($base - $v) * $taxPct / 100;
+            $out[$p]['vat'] += $v;
+            $out[$p]['base'] += $base;
+        }
+        return $out;
+    }
+
     /** ОПИУ по неделям (понедельник — начало недели). */
     private static function weeklyRows(array $storeIds, string $from, string $to): array
     {
         $in = implode(',', array_map('intval', $storeIds));
         $rows = [];
         $sale = DB::all("SELECT DATE_FORMAT(day - INTERVAL WEEKDAY(day) DAY, '%Y-%m-%d') wk,
-                COALESCE(SUM(sale_amount),0) rev, COALESCE(SUM(CASE WHEN commission <> 0 THEN commission ELSE sale_commission END),0) comm,
-                COALESCE(SUM(bonus),0) bonus, COALESCE(SUM(coinvestment),0) coinv
+                COALESCE(SUM(" . self::revSql() . "),0) rev, COALESCE(SUM(" . self::commSql() . "),0) comm,
+                COALESCE(SUM(" . self::bonusSql() . "),0) bonus, COALESCE(SUM(coinvestment),0) coinv
             FROM oz_accruals WHERE store_id IN ($in) AND day BETWEEN ? AND ? AND kind = 'sale' GROUP BY wk", [$from, $to]);
         foreach ($sale as $r) {
             $wk = (string) $r['wk'];
@@ -596,6 +653,13 @@ final class OzonFinance
             $cat = self::category((string) $r['type_name']);
             $rows[$wk]['categories'][$cat] = ($rows[$wk]['categories'][$cat] ?? 0) + (float) $r['amt'];
         }
+        foreach (self::taxByPeriod($in, $from, $to, "DATE_FORMAT(day - INTERVAL WEEKDAY(day) DAY, '%Y-%m-%d')") as $wk => $t) {
+            if (isset($rows[$wk])) {
+                $rows[$wk]['tax'] = round($t['tax'], 2);
+                $rows[$wk]['vat'] = round($t['vat'], 2);
+                $rows[$wk]['tax_base'] = round($t['base'], 2);
+            }
+        }
         ksort($rows);
         return array_map(static fn($r) => self::finalize($r), $rows);
     }
@@ -610,9 +674,9 @@ final class OzonFinance
             return ['rows' => [], 'source' => 'none'];
         }
         $in = implode(',', array_map('intval', $storeIds));
-        $rows = DB::all("SELECT posting_number, COUNT(*) n, COALESCE(SUM(sale_amount),0) revenue,
-                COALESCE(SUM(CASE WHEN commission <> 0 THEN commission ELSE sale_commission END),0) commission,
-                COALESCE(SUM(bonus),0) bonus, COALESCE(SUM(coinvestment),0) coinvest, MIN(day) first_day, MAX(day) last_day
+        $rows = DB::all("SELECT posting_number, COUNT(*) n, COALESCE(SUM(" . self::revSql() . "),0) revenue,
+                COALESCE(SUM(" . self::commSql() . "),0) commission,
+                COALESCE(SUM(" . self::bonusSql() . "),0) bonus, COALESCE(SUM(coinvestment),0) coinvest, MIN(day) first_day, MAX(day) last_day
             FROM oz_accruals WHERE store_id IN ($in) AND day BETWEEN ? AND ? AND kind = 'sale' AND posting_number IS NOT NULL
             GROUP BY posting_number ORDER BY revenue DESC LIMIT " . (int) $limit, [$from, $to]);
         if ($rows) {
@@ -632,7 +696,8 @@ final class OzonFinance
             }
             foreach ($rows as &$r) {
                 $r['fees'] = round($fees[(string) $r['posting_number']] ?? 0, 2);
-                $r['payout'] = round((float) $r['revenue'] + (float) $r['commission'] + (float) $r['bonus'] + (float) $r['coinvest'] + $r['fees'], 2);
+                // баллы (bonus) уже внутри выручки — к выплате не добавляем, как в сводке
+                $r['payout'] = round((float) $r['revenue'] + (float) $r['commission'] + (float) $r['coinvest'] + $r['fees'], 2);
             }
             unset($r);
             return ['rows' => $rows, 'source' => 'accruals'];

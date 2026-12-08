@@ -271,7 +271,7 @@ final class OzonApiTools
         return [
             'posting' => $posting,
             'items' => DB::all('SELECT * FROM oz_posting_items WHERE store_id = ? AND posting_id = ?', [$posting['store_id'], $posting['id']]),
-            'accruals' => DB::all('SELECT day, kind, sku, type_name, amount, sale_amount, commission, delivery, bonus, coinvestment
+            'accruals' => DB::all('SELECT day, kind, sku, type_name, amount, sale_amount, sale_price, seller_price, qty, commission, sale_commission, delivery, bonus, coinvestment
                 FROM oz_accruals WHERE store_id = ? AND posting_number = ? ORDER BY day, id', [$posting['store_id'], $postingNumber]),
             'realization' => DB::all('SELECT month, row_no, sku, sales_qty, sales_total, sales_commission, delivery_total, return_qty, return_total
                 FROM oz_realization WHERE store_id = ? AND posting_number = ? ORDER BY month, row_no', [$posting['store_id'], $postingNumber]),

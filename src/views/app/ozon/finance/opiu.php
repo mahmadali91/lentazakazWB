@@ -6,6 +6,7 @@ $cats = OzonFinance::CATEGORIES;
 $lines = [];
 $lines[] = ['revenue', 'Выручка (продажи − возвраты)', 'money'];
 $lines[] = ['qty', 'Продано, шт', 'qty'];
+$lines[] = ['tax_base', 'Налоговая база (цена реализации)', 'money'];
 $lines[] = ['commission', 'Комиссия Ozon', 'sub'];
 foreach ($cats as $k => $label) {
     if ($k === 'commission') {
@@ -13,7 +14,7 @@ foreach ($cats as $k => $label) {
     }
     $lines[] = ['cat:' . $k, $label, 'sub'];
 }
-$lines[] = ['bonus', 'Бонусы продавца', 'money'];
+$lines[] = ['bonus', 'Баллы за скидки (до 01.12.2026, уже в выручке)', 'money'];
 $lines[] = ['stars', 'Звёздные товары', 'money'];
 $lines[] = ['coinvest', 'Партнёрские выплаты', 'money'];
 $lines[] = ['compensation', 'Компенсации Ozon', 'money'];

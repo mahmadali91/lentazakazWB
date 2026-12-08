@@ -13,7 +13,7 @@ $cls = static fn($v) => (float) $v < 0 ? 'neg' : '';
   <div class="table-wrap">
     <table class="table fin-table">
       <thead><tr><th>Отправление</th><th class="num">Строк</th><th>Дата</th><th class="num">Реализация</th>
-        <th class="num">Комиссия</th><th class="num">Услуги</th><th class="num">Бонусы</th><th class="num">К оплате</th></tr></thead>
+        <th class="num">Комиссия</th><th class="num">Услуги</th><th class="num">Баллы и партнёры</th><th class="num">К оплате</th></tr></thead>
       <tbody>
       <?php foreach ($rows as $r): ?>
         <tr>

@@ -41,6 +41,9 @@ final class OzonSync
         $this->silent = !(int) $store['initial_done'];
     }
 
+    /** @var array<string,string> ответы Ozon по месяцам без отчёта о реализации */
+    private array $realNotes = [];
+
     public function run(): array
     {
         $done = [];
@@ -76,7 +79,11 @@ final class OzonSync
                 $done['accr'] = $this->safe('accr', fn() => $this->syncAccruals());
             }
             if (!empty($this->store['perf_client_id']) && $this->due('ads_next_at', $now)) {
-                $done['ads'] = $this->safe('ads', fn() => OzonAds::sync($this->store));
+                $done['ads'] = $this->safe('ads', function () {
+                    $n = OzonAds::sync($this->store);
+                    $this->setNext('ads_next_at', 6 * 3600);
+                    return $n;
+                });
             }
         }
 
@@ -458,16 +465,27 @@ final class OzonSync
             throw $e;
         }
 
-        // Отчёт о реализации: текущий и прошлый месяц, при первой загрузке — по тарифу (до 6 месяцев)
+        // Отчёт о реализации. Ozon формирует отчёт за месяц до 5-го числа следующего месяца.
+        // Месяц считаем загруженным, только когда отчёт пришёл со строками; прошлый месяц перезапрашиваем
+        // до 10-го числа (Ozon может уточнить отчёт), текущий месяц не запрашиваем — отчёта за него ещё нет.
         $state = $this->state('real_state') ?: ['months' => []];
         $done = is_array($state['months'] ?? null) ? $state['months'] : [];
         $maxMonths = (int) ($this->plan['trial'] ?? 0) ? max(1, (int) config('app.trial_reports', 3)) : 6;
         $months = [];
-        for ($i = 0; $i < $maxMonths; $i++) {
-            $months[] = date('Y-m', strtotime('first day of this month') - $i * 32 * 86400);
+        for ($i = 1; $i <= $maxMonths; $i++) {
+            $months[] = date('Y-m', strtotime(date('Y-m-01') . " -$i month"));
         }
-        $count += $this->syncRealization(array_values(array_diff($months, $done)));
-        $state['months'] = array_values(array_unique(array_merge($done, $months)));
+        $prev = $months[0];
+        $want = array_values(array_filter($months, static fn($ym) => !in_array($ym, $done, true) || ($ym === $prev && (int) date('j') <= 10)));
+        $loaded = [];
+        $count += $this->syncRealization($want, $loaded);
+        $state['months'] = array_values(array_unique(array_merge(array_values(array_intersect($done, $months)), $loaded)));
+        // В журнал — только прошлый месяц: более ранние пустые месяцы обычно означают, что продаж ещё не было
+        $missing = in_array($prev, $want, true) && !in_array($prev, $loaded, true) ? [$prev] : [];
+        if ($missing) {
+            $notes = array_map(fn($ym) => $ym . (isset($this->realNotes[$ym]) ? ' (' . $this->realNotes[$ym] . ')' : ' (пустой отчёт)'), $missing);
+            $this->log('real', true, 0, mb_substr('Ozon ещё не отдал отчёт о реализации: ' . implode(', ', $notes) . ' — повторим через 6 часов', 0, 480));
+        }
         $this->saveState('real_state', $state);
 
         DB::exec('UPDATE stores SET fin_ok_at = ?, real_ok_at = ? WHERE id = ?', [now(), now(), $storeId]);
@@ -475,8 +493,11 @@ final class OzonSync
         return $count;
     }
 
-    /** Отчёт о реализации за месяцы (полная замена строк месяца). */
-    private function syncRealization(array $months): int
+    /**
+     * Отчёт о реализации за месяцы (полная замена строк месяца).
+     * @param array $loaded сюда пишутся месяцы, по которым отчёт пришёл со строками
+     */
+    private function syncRealization(array $months, array &$loaded = []): int
     {
         $storeId = (int) $this->store['id'];
         $count = 0;
@@ -487,8 +508,9 @@ final class OzonSync
             try {
                 $resp = $this->oz->realization((int) $m[1], (int) $m[2]);
             } catch (OzonException $e) {
-                // Отчёта за месяц может ещё не быть — не считаем ошибкой
+                // Отчёта за месяц может ещё не быть — не считаем ошибкой, но запоминаем ответ Ozon для журнала
                 if (in_array($e->status, [400, 404], true)) {
+                    $this->realNotes[$ym] = $e->status . ' ' . mb_substr($e->getMessage(), 0, 120);
                     continue;
                 }
                 throw $e;
@@ -498,6 +520,7 @@ final class OzonSync
                 // Отчёт за месяц ещё не сформирован — не стираем то, что уже загружено
                 continue;
             }
+            $loaded[] = $ym;
             DB::exec('DELETE FROM oz_realization WHERE store_id = ? AND month = ?', [$storeId, $ym]);
             $pdo = DB::pdo();
             $stmt = $pdo->prepare('INSERT INTO oz_realization (store_id, month, row_no, posting_number, sku, offer_id, name, barcode, order_date,
