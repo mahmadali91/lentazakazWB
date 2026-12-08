@@ -32,8 +32,8 @@ final class ProductsController
 
     public function index(): string
     {
-        if ($oz = OzonController::maybe('products')) {
-            return $oz;
+        if (StoreService::currentMarketplace() === 'ozon') {
+            return (new OzonProductsController())->index();
         }
         $user = Auth::require();
         [$account, $plan, $storeIds] = $this->context();

@@ -762,3 +762,13 @@ html.side-min .sidebar .logo { padding: 4px 0 18px; }
 .mp-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 700; letter-spacing: .02em; vertical-align: middle; }
 .mp-badge.mp-wb { background: #f3e8ff; color: #7c3aed; }
 .mp-badge.mp-ozon { background: #e0ecff; color: #005bff; }
+/* Ozon: формы параметров и поле себестоимости в таблице товаров */
+.grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; align-items: end; }
+.grid-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.grid-form label input, .grid-form label select { width: 100%; }
+.grid-form .field { margin: 0; }
+.grid-form .grow { grid-column: 1 / -1; }
+.grid-form button { justify-self: start; }
+.cost-form { margin: 0; }
+.cost-form input { width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; text-align: right; }
+.cost-form input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }

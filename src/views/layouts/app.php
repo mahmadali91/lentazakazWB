@@ -6,6 +6,10 @@ $grants = App\Core\Auth::grants();
 $actingId = App\Core\Auth::acting();
 $actingAcc = $actingId ? App\Core\Auth::account() : null;
 $items = [['feed', '/app', 'Лента заказов', 'Лента', 'feed'], ['products', '/app/products', 'Товары и прибыль', 'Товары', 'box'], ['finance', '/app/finance', 'Финансы', 'Финансы', 'chart']];
+// Ozon: «Цены под маржу» — анализ цены и маржи по тарифам Ozon
+if (App\Services\StoreService::currentMarketplace() === 'ozon') {
+    array_splice($items, 2, 0, [['prices', '/app/prices', 'Цены под маржу', 'Маржа', 'zap']]);
+}
 if (!$isMember) {
     $items[] = ['stores', '/app/stores', 'Магазины', 'Магазины', 'store'];
     if (empty($user['is_super'])) {
