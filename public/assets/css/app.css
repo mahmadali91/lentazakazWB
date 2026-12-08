@@ -772,3 +772,7 @@ html.side-min .sidebar .logo { padding: 4px 0 18px; }
 .cost-form { margin: 0; }
 .cost-form input { width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; text-align: right; }
 .cost-form input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+.perf-form { gap: 8px; flex-wrap: wrap; }
+.perf-form input { flex: 1 1 200px; min-width: 0; }
+.perf-form .btn { flex: none; }
+.perf-add summary { cursor: pointer; color: var(--accent); font-size: 14px; }

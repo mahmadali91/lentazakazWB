@@ -141,6 +141,8 @@ $r->post('/app/team/{id}/delete', [SettingsController::class, 'teamDelete']);
 $r->post('/app/team/{id}/access', [SettingsController::class, 'teamAccess']);
 $r->post('/app/settings/contacts', [SettingsController::class, 'contacts']);
 $r->post('/app/stores/{id}/clients', [StoreController::class, 'clientAdd']);
+$r->post('/app/stores/{id}/ads', [StoreController::class, 'adsConnect']);
+$r->post('/app/stores/{id}/ads/delete', [StoreController::class, 'adsDisconnect']);
 $r->post('/app/stores/{id}/clients/{uid}/delete', [StoreController::class, 'clientDelete']);
 $r->get('/access/confirm', [AuthController::class, 'accessConfirm']);
 $r->post('/access/{id}/accept', [AuthController::class, 'accessAccept']);

@@ -53,7 +53,16 @@ final class StoreController
             if ($ozon) {
                 $id = \App\Services\OzonStores::create((int) $user['id'], (string) input('name', ''), (string) input('client_id', ''), (string) ($_POST['api_key'] ?? ''), StoreService::financeInput($_POST));
                 $_SESSION['store'] = $id;
-                flash('success', 'Магазин Ozon подключён! Данные начнут загружаться в ближайшие минуты.');
+                $ads = '';
+                if (trim((string) input('perf_client_id', '')) !== '') {
+                    try {
+                        \App\Services\OzonAds::connect(DB::one('SELECT * FROM stores WHERE id = ?', [$id]), (string) input('perf_client_id', ''), (string) ($_POST['perf_secret'] ?? ''));
+                        $ads = ' Performance API (реклама) тоже подключён.';
+                    } catch (\InvalidArgumentException $e) {
+                        $ads = ' Performance API не подключён: ' . $e->getMessage() . ' Ключи можно добавить позже в карточке магазина.';
+                    }
+                }
+                flash('success', 'Магазин Ozon подключён! Данные начнут загружаться в ближайшие минуты.' . $ads);
                 redirect('/app');
             }
             $id = StoreService::create((int) $user['id'], (string) input('name', ''), (string) ($_POST['token'] ?? ''), StoreService::financeInput($_POST));
@@ -125,6 +134,32 @@ final class StoreController
         flash('success', 'Налог и расходы магазина сохранены — прибыль пересчитана.');
         $back = (string) input('back', '');
         redirect(preg_match('#^/app/[a-z/]*(\?[\w=&%.\-]*)?$#', $back) ? $back : '/app/stores');
+    }
+
+    /** Ozon Performance API (реклама): отдельные ключи client_id + client_secret из кабинета Ozon. */
+    public function adsConnect(string $id): never
+    {
+        Auth::requireOwner();
+        $store = $this->own($id);
+        if (($store['marketplace'] ?? 'wb') !== 'ozon') {
+            redirect('/app/stores');
+        }
+        try {
+            \App\Services\OzonAds::connect($store, (string) input('perf_client_id', ''), (string) ($_POST['perf_secret'] ?? ''));
+            flash('success', 'Ozon Performance API подключён — расходы на рекламу по SKU появятся в «Финансах» в течение часа.');
+        } catch (\InvalidArgumentException $e) {
+            flash('error', $e->getMessage());
+        }
+        redirect('/app/stores#store-' . (int) $store['id']);
+    }
+
+    public function adsDisconnect(string $id): never
+    {
+        Auth::requireOwner();
+        $store = $this->own($id);
+        \App\Services\OzonAds::disconnect((int) $store['id']);
+        flash('success', 'Ключи Performance API удалены, данные рекламы стёрты.');
+        redirect('/app/stores#store-' . (int) $store['id']);
     }
 
     /** Открыть клиенту доступ к магазину по email (новый — аккаунт и письмо активации, существующий — письмо подтверждения). */

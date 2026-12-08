@@ -58,6 +58,28 @@ $canAdd = count($stores) < (int) $plan['stores'];
       <?php endif; ?>
 
       <div class="row small muted" style="margin-top:6px">Налог <?= e(num_ru((float) $s['tax_rate'], 1)) ?>%<?= (float) $s['vat_rate'] > 0 ? ' + НДС ' . e(num_ru((float) $s['vat_rate'], 0)) . '%' : '' ?><?= (float) $s['weekly_expense'] > 0 ? ' · фиксированные расходы ' . e(money((float) $s['weekly_expense'])) . ' в неделю' : ' · фиксированные расходы не указаны' ?></div>
+      <?php if ($isOz): $adsOn = !empty($s['perf_client_id']) && !empty($s['perf_secret_enc']); ?>
+        <div class="store-clients" id="ads-<?= (int) $s['id'] ?>">
+          <div class="store-clients-head"><?= icon('chart', 16) ?> <b>Реклама — Ozon Performance API</b>
+            <span class="muted small">— отдельный ключ Ozon: расходы на продвижение по каждому SKU в «Финансах → Реклама»</span></div>
+          <?php if ($adsOn): ?>
+            <div class="client-row">
+              <span class="grow"><span class="badge badge-buyout">подключён</span> <span class="small muted">client_id <?= e(mb_strimwidth((string) $s['perf_client_id'], 0, 34, '…')) ?>
+                <?= $s['ads_ok_at'] ? ' · данные обновлялись ' . date_ru((string) $s['ads_ok_at']) : ' · первая загрузка — в течение часа' ?></span></span>
+              <form method="post" action="/app/stores/<?= (int) $s['id'] ?>/ads/delete" data-confirm="Отключить Performance API и удалить данные рекламы этого магазина?"><?= csrf_field() ?><button class="link-btn" style="color:var(--bad)">отключить</button></form>
+            </div>
+          <?php else: ?>
+            <form method="post" action="/app/stores/<?= (int) $s['id'] ?>/ads" class="row perf-form">
+              <?= csrf_field() ?>
+              <input type="text" name="perf_client_id" placeholder="Client ID: …@advertising.performance.ozon.ru" autocomplete="off" required aria-label="Client ID Performance API">
+              <input type="password" name="perf_secret" placeholder="Client Secret" autocomplete="off" required aria-label="Client Secret Performance API">
+              <button class="btn btn-sm">Подключить</button>
+            </form>
+            <div class="hint small muted">Кабинет Ozon → Настройки → API-ключи → вкладка <b>Performance API</b> → «Создать аккаунт» (сервисный аккаунт) → скопируйте Client ID и Client Secret.
+              Необязательно: без этого ключа реклама учитывается суммой из начислений Ozon, но без разбивки по SKU и кампаниям.</div>
+          <?php endif; ?>
+        </div>
+      <?php endif; ?>
       <?php if ($canClients): $cl = $clients[(int) $s['id']] ?? []; ?>
         <div class="store-clients">
           <div class="store-clients-head"><?= icon('users', 16) ?> <b>Доступ клиенту</b>
@@ -180,6 +202,14 @@ $canAdd = count($stores) < (int) $plan['stores'];
             <div class="field grow" style="min-width:220px"><label for="ozkey">Api-Key</label><input id="ozkey" type="text" name="api_key" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required autocomplete="off"></div>
           </div>
           <div class="hint" style="margin:-6px 0 14px"><?= icon('lock', 12) ?> Ключ проверяется в Ozon (компания, роли, срок действия) и хранится в зашифрованном виде.</div>
+          <details class="perf-add" style="margin-bottom:14px">
+            <summary>Реклама — Ozon Performance API <span class="muted small">(необязательно, можно добавить позже)</span></summary>
+            <p class="small muted" style="margin:8px 0">Отдельный ключ для расходов на продвижение по SKU: кабинет Ozon → Настройки → API-ключи → вкладка <b>Performance API</b> → «Создать аккаунт».</p>
+            <div class="row" style="align-items:flex-start">
+              <div class="field grow" style="min-width:220px"><label for="ozpcid">Client ID</label><input id="ozpcid" type="text" name="perf_client_id" placeholder="…@advertising.performance.ozon.ru" autocomplete="off"></div>
+              <div class="field grow" style="min-width:200px"><label for="ozpsec">Client Secret</label><input id="ozpsec" type="password" name="perf_secret" autocomplete="off"></div>
+            </div>
+          </details>
           <div class="row store-fin">
             <div class="field"><label>Налог, %</label><input type="text" inputmode="decimal" name="tax_rate" value="<?= e(old('tax_rate') ?: '6') ?>" placeholder="6"><div class="hint">УСН «доходы» — 6%, без налога — 0</div></div>
             <div class="field"><label>НДС, %</label><input type="text" inputmode="decimal" name="vat_rate" value="<?= e(old('vat_rate') ?: '0') ?>" placeholder="0"><div class="hint">0 — без НДС</div></div>
