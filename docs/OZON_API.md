@@ -552,9 +552,12 @@ FBO: статусы `awaiting_packaging`, `awaiting_deliver`, `delivering`, `del
 
 Пример (цена 4 200): `2526,47 + 603,12` и `1556,67 + 1572,92` — оба раза 3 129,59 к получению до сбора.
 `OzonFinance` приводит обе схемы к одной: выручка = `seller_price × qty` (с декабря), комиссия =
-`sale_amount + bonus + commission − выручка`, к оплате = `sale_amount + bonus + commission + услуги +
-coinvestment`. Налоговая база (как «Налоговая база» в таблице): до декабря `sale_amount − bonus −
-coinvestment`, с декабря `sale_amount`.
+`sale_amount + bonus + commission − выручка`, к оплате = `sale_amount + bonus + commission + услуги`.
+`coinvestment` (программы партнёров) уже входит в `sale_amount` — к выплате отдельно не добавляется
+(сверено с выгрузкой начислений Ozon Lunara за 11–30.10.2026 до копейки: «Сумма итого» 1 072 525,87).
+Налоговая база (как «Налоговая база» в таблице): до декабря `sale_amount − bonus − coinvestment`
+(= «Продажи: Выручка» в выгрузке Ozon), с декабря `sale_amount − coinvestment`.
+Возврат — строка «Реализация» с отрицательной суммой: количество в ней вычитается из продаж.
 
 В базе это раскладывается на строки `fin_accruals` (`kind`: `sale`, `delivery`, `fee`, `non_item`,
 `container`) с ключом `accr_key = md5(accrual_id|kind|sku|type_id|date)` — повторный проход

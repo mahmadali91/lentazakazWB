@@ -184,6 +184,12 @@ final class OzonFinance
             ELSE (CASE WHEN commission <> 0 THEN commission ELSE sale_commission END) END)";
     }
 
+    /** Количество: возврат (отрицательная реализация) уменьшает продажи, а не увеличивает их. */
+    private static function qtySql(): string
+    {
+        return '(CASE WHEN sale_amount + bonus < 0 THEN -ABS(qty) ELSE qty END)';
+    }
+
     private static function bonusSql(): string
     {
         return "(CASE WHEN day >= '" . self::NEW_SCHEME_FROM . "' THEN 0 ELSE bonus END)";
@@ -192,7 +198,7 @@ final class OzonFinance
     /** Налоговая база — цена реализации (сколько заплатил покупатель), как в таблице «Налоговая база». */
     private static function taxBaseSql(): string
     {
-        return "(CASE WHEN day >= '" . self::NEW_SCHEME_FROM . "' THEN sale_amount ELSE sale_amount - bonus - coinvestment END)";
+        return "(CASE WHEN day >= '" . self::NEW_SCHEME_FROM . "' THEN sale_amount - coinvestment ELSE sale_amount - bonus - coinvestment END)";
     }
 
     /**
@@ -231,7 +237,7 @@ final class OzonFinance
             $sale = DB::all("SELECT DATE_FORMAT(day, '%Y-%m') ym, sku,
                     COALESCE(SUM(" . self::revSql() . "),0) rev, COALESCE(SUM(" . self::commSql() . "),0) comm,
                     COALESCE(SUM(" . self::bonusSql() . "),0) bonus, COALESCE(SUM(coinvestment),0) coinv, COALESCE(SUM(sale_price),0) price_sum,
-                    COALESCE(SUM(qty),0) qty, COUNT(*) n
+                    COALESCE(SUM(" . self::qtySql() . "),0) qty, COUNT(*) n
                 FROM oz_accruals WHERE store_id IN ($in) AND day BETWEEN ? AND ? AND kind = 'sale'
                 GROUP BY ym, sku", [$from, $to]);
             foreach ($sale as $r) {
@@ -486,9 +492,10 @@ final class OzonFinance
         foreach ((array) ($t['categories'] ?? []) as $v) {
             $fees += (float) $v;
         }
-        // bonus (баллы за скидки) уже входит в сумму реализации — к выплате повторно не добавляем
+        // bonus (баллы за скидки) и coinvest (программы партнёров) уже входят в сумму реализации —
+        // к выплате повторно не добавляем (сверено с выгрузкой начислений Ozon за октябрь 2026 до копейки)
         $payout = (float) $t['revenue'] + (float) $t['returns'] + (float) $t['commission'] + $fees
-            + (float) $t['stars'] + (float) $t['coinvest'] + (float) $t['compensation'];
+            + (float) $t['stars'] + (float) $t['compensation'];
         $profit = $payout - (float) $t['cost'] - (float) $t['tax'] - (float) $t['vat'] - (float) $t['expenses'] - (float) $t['weekly_expenses'];
         $t['fees_total'] = round($fees, 2);
         $t['payout'] = round($payout, 2);
@@ -506,7 +513,7 @@ final class OzonFinance
         }
         $s['fees_total'] = round($fees, 2);
         $s['payout'] = round((float) $s['revenue'] + (float) $s['returns'] + (float) $s['commission'] + $fees
-            + (float) $s['stars'] + (float) $s['coinvest'] + (float) $s['compensation'], 2);
+            + (float) $s['stars'] + (float) $s['compensation'], 2);
         $s['profit'] = round($s['payout'] - (float) $s['cost'], 2);
         $rev = (float) $s['revenue'] + (float) $s['returns'];
         $s['margin'] = $rev > 0 ? round($s['profit'] / $rev * 100, 1) : 0.0;
@@ -653,6 +660,22 @@ final class OzonFinance
             $cat = self::category((string) $r['type_name']);
             $rows[$wk]['categories'][$cat] = ($rows[$wk]['categories'][$cat] ?? 0) + (float) $r['amt'];
         }
+        // Количество и себестоимость по неделям (как в сводке: количество × себестоимость SKU)
+        $prodCosts = [];
+        foreach (DB::all("SELECT sku, cost_price FROM oz_products WHERE store_id IN ($in) AND cost_price IS NOT NULL AND cost_price > 0") as $p) {
+            $prodCosts[(int) $p['sku']][] = (float) $p['cost_price'];
+        }
+        foreach (DB::all("SELECT DATE_FORMAT(day - INTERVAL WEEKDAY(day) DAY, '%Y-%m-%d') wk, sku, COALESCE(SUM(" . self::qtySql() . "),0) q
+            FROM oz_accruals WHERE store_id IN ($in) AND day BETWEEN ? AND ? AND kind = 'sale' GROUP BY wk, sku", [$from, $to]) as $r) {
+            $wk = (string) $r['wk'];
+            if (!isset($rows[$wk])) {
+                continue;
+            }
+            $rows[$wk]['qty'] += (int) $r['q'];
+            foreach ($prodCosts[(int) $r['sku']] ?? [] as $unitCost) {
+                $rows[$wk]['cost'] += (int) $r['q'] * $unitCost;
+            }
+        }
         foreach (self::taxByPeriod($in, $from, $to, "DATE_FORMAT(day - INTERVAL WEEKDAY(day) DAY, '%Y-%m-%d')") as $wk => $t) {
             if (isset($rows[$wk])) {
                 $rows[$wk]['tax'] = round($t['tax'], 2);
@@ -696,8 +719,8 @@ final class OzonFinance
             }
             foreach ($rows as &$r) {
                 $r['fees'] = round($fees[(string) $r['posting_number']] ?? 0, 2);
-                // баллы (bonus) уже внутри выручки — к выплате не добавляем, как в сводке
-                $r['payout'] = round((float) $r['revenue'] + (float) $r['commission'] + (float) $r['coinvest'] + $r['fees'], 2);
+                // баллы и программы партнёров уже внутри выручки — к выплате не добавляем, как в сводке
+                $r['payout'] = round((float) $r['revenue'] + (float) $r['commission'] + $r['fees'], 2);
             }
             unset($r);
             return ['rows' => $rows, 'source' => 'accruals'];
