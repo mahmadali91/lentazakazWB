@@ -461,7 +461,7 @@ final class OzonSync
         // Отчёт о реализации: текущий и прошлый месяц, при первой загрузке — по тарифу (до 6 месяцев)
         $state = $this->state('real_state') ?: ['months' => []];
         $done = is_array($state['months'] ?? null) ? $state['months'] : [];
-        $maxMonths = (int) ($this->plan['trial'] ?? 0) ? max(1, (int) config('app.trial_reports', 2)) : 6;
+        $maxMonths = (int) ($this->plan['trial'] ?? 0) ? max(1, (int) config('app.trial_reports', 3)) : 6;
         $months = [];
         for ($i = 0; $i < $maxMonths; $i++) {
             $months[] = date('Y-m', strtotime('first day of this month') - $i * 32 * 86400);
@@ -553,9 +553,14 @@ final class OzonSync
     {
         $storeId = (int) $this->store['id'];
         $state = $this->state('accr_state') ?: [];
+        $trial = (bool) ($this->plan['trial'] ?? false);
+        // Пробный период закончился оплатой — догружаем начисления за всю историю (12 месяцев)
+        if (!$trial && !empty($state['trial'])) {
+            $state = [];
+        }
         $day = $state['day'] ?? null;
         if ($day === null) {
-            $months = (int) ($this->plan['trial'] ?? 0) ? max(1, (int) config('app.trial_reports', 2)) : 12;
+            $months = $trial ? max(1, (int) config('app.trial_reports', 3)) : 12;
             $day = date('Y-m-01', strtotime('first day of this month') - ($months - 1) * 32 * 86400);
             // Начинаем с месяца, за который уже есть отчёт о реализации: не тратим сотни пустых запросов
             $firstReal = (string) (DB::value('SELECT MIN(month) FROM oz_realization WHERE store_id = ?', [$storeId]) ?: '');
@@ -578,7 +583,7 @@ final class OzonSync
             $lastId = (string) ($resp['last_id'] ?? '');
             if ($lastId !== '' && $rows) {
                 // Есть следующие страницы этого дня — продолжим в следующем проходе
-                $this->saveState('accr_state', ['day' => $day, 'last_id' => $lastId]);
+                $this->saveState('accr_state', ['day' => $day, 'last_id' => $lastId, 'trial' => $trial]);
                 $this->setNext('accr_next_at', 10);
                 DB::exec('UPDATE stores SET accr_ok_at = ? WHERE id = ?', [now(), $storeId]);
                 return $count;
@@ -591,7 +596,7 @@ final class OzonSync
                 break;
             }
         }
-        $this->saveState('accr_state', ['day' => $day, 'last_id' => '']);
+        $this->saveState('accr_state', ['day' => $day, 'last_id' => '', 'trial' => $trial]);
         DB::exec('UPDATE stores SET accr_ok_at = ? WHERE id = ?', [now(), $storeId]);
         $more = $day <= $yesterday;
         $this->setNext('accr_next_at', $more ? 5 : 6 * 3600);

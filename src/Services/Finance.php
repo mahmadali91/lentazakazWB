@@ -634,7 +634,7 @@ final class Finance
         }
 
         // Прочие расходы: с артикулом — на товар, без — на период
-        $exp = DB::all("SELECT * FROM fin_expenses WHERE user_id = ? AND day BETWEEN ? AND ? AND (" . ($nullExp ? 'store_id IS NULL OR ' : '') . "store_id IN ($in))",
+        $exp = DB::all("SELECT * FROM fin_expenses WHERE user_id = ? AND marketplace = 'wb' AND day BETWEEN ? AND ? AND (" . ($nullExp ? 'store_id IS NULL OR ' : '') . "store_id IN ($in))",
             [(int) $account['id'], $from, $to]);
         foreach ($exp as $e) {
             $amount = (float) $e['amount'];

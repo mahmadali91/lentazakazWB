@@ -13,6 +13,7 @@ use App\Controllers\AdminController;
 use App\Controllers\ApiController;
 use App\Controllers\OzonApiController;
 use App\Controllers\OzonFeedController;
+use App\Controllers\OzonFinanceController;
 use App\Controllers\OzonProductsController;
 use App\Controllers\ApiKeysController;
 use App\Controllers\ApiV1Controller;
@@ -158,6 +159,10 @@ $r->post('/app/ozon/products', [OzonProductsController::class, 'save']);
 $r->get('/app/ozon/products/export', [OzonProductsController::class, 'export']);
 $r->post('/app/ozon/products/import', [OzonProductsController::class, 'import']);
 $r->post('/app/ozon/prices/settings', [OzonProductsController::class, 'settings']);
+// Ozon: финансы — начисления по типам и расходы (остальные вкладки — общие адреса /app/finance/…)
+$r->get('/app/finance/accruals', static fn() => App\Services\StoreService::currentMarketplace() === 'ozon' ? (new OzonFinanceController())->accruals() : redirect('/app/finance'));
+$r->post('/app/ozon/finance/expenses', [OzonFinanceController::class, 'addExpense']);
+$r->post('/app/ozon/finance/expenses/{id}/delete', [OzonFinanceController::class, 'deleteExpense']);
 $r->get('/app/prices', static fn() => App\Services\StoreService::currentMarketplace() === 'ozon' ? (new OzonProductsController())->prices() : redirect('/app/products'));
 $r->post('/app/products/import', [ProductsController::class, 'import']);
 $r->get('/app/finance', [FinanceController::class, 'index']);

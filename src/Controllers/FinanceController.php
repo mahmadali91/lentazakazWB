@@ -100,6 +100,19 @@ final class FinanceController
         return [$from, $max, $n === 12 ? 'w12' : 'w4'];
     }
 
+    /** Выбран магазин Ozon — вкладка финансов Ozon (вкладки только WB — на сводку Ozon). */
+    private function ozon(string $method): ?string
+    {
+        if (StoreService::currentMarketplace() !== 'ozon') {
+            return null;
+        }
+        $oz = new OzonFinanceController();
+        if ($method === '-' || !method_exists($oz, $method)) {
+            redirect('/app/finance');
+        }
+        return $oz->$method();
+    }
+
     private function render(string $tab, array $ctx, array $data = []): string
     {
         if ($oz = OzonController::maybe('finance')) {
@@ -159,6 +172,9 @@ final class FinanceController
 
     public function index(): string
     {
+        if (($oz = $this->ozon('index')) !== null) {
+            return $oz;
+        }
         $ctx = $this->ctx();
         if ($html = $this->locked($ctx, '')) {
             return $html;
@@ -187,6 +203,9 @@ final class FinanceController
 
     public function opiu(): string
     {
+        if (($oz = $this->ozon('opiu')) !== null) {
+            return $oz;
+        }
         $ctx = $this->ctx();
         if ($html = $this->locked($ctx, 'opiu')) {
             return $html;
@@ -196,7 +215,7 @@ final class FinanceController
         $res = Finance::compute($ctx['account'], $ctx['storeIds'], $ctx['from'], $ctx['to'], ['group' => $group]);
         $expenses = [];
         if ($ctx['storeIds']) {
-            foreach (DB::all('SELECT category, day, amount FROM fin_expenses WHERE user_id = ? AND day BETWEEN ? AND ?', [(int) $ctx['account']['id'], $ctx['from'], $ctx['to']]) as $e) {
+            foreach (DB::all("SELECT category, day, amount FROM fin_expenses WHERE user_id = ? AND marketplace = 'wb' AND day BETWEEN ? AND ?", [(int) $ctx['account']['id'], $ctx['from'], $ctx['to']]) as $e) {
                 $pk = Finance::periodKey(Finance::weekStart($e['day']), $group);
                 $expenses[$e['category']][$pk] = ($expenses[$e['category']][$pk] ?? 0) + (float) $e['amount'];
             }
@@ -216,6 +235,9 @@ final class FinanceController
 
     public function sku(): string
     {
+        if (($oz = $this->ozon('sku')) !== null) {
+            return $oz;
+        }
         $ctx = $this->ctx();
         if ($html = $this->locked($ctx, 'sku')) {
             return $html;
@@ -252,6 +274,9 @@ final class FinanceController
 
     public function abc(): string
     {
+        if (($oz = $this->ozon('abc')) !== null) {
+            return $oz;
+        }
         $ctx = $this->ctx();
         if ($html = $this->locked($ctx, 'abc')) {
             return $html;
@@ -273,6 +298,9 @@ final class FinanceController
 
     public function orders(): string
     {
+        if (($oz = $this->ozon('orders')) !== null) {
+            return $oz;
+        }
         $ctx = $this->ctx();
         if ($html = $this->locked($ctx, 'orders')) {
             return $html;
@@ -302,6 +330,9 @@ final class FinanceController
 
     public function reports(): string
     {
+        if (($oz = $this->ozon('reports')) !== null) {
+            return $oz;
+        }
         $ctx = $this->ctx();
         if ($html = $this->locked($ctx, 'reports')) {
             return $html;
@@ -354,6 +385,9 @@ final class FinanceController
     /** Все строки периода в CSV (для сверки с Excel). */
     public function export(): never
     {
+        if (StoreService::currentMarketplace() === 'ozon') {
+            (new OzonFinanceController())->export();
+        }
         $ctx = $this->ctx();
         if (!Plans::finance($ctx['plan']) || !$ctx['storeIds']) {
             redirect('/app/finance');
@@ -478,6 +512,9 @@ final class FinanceController
 
     public function costs(): string
     {
+        if (($oz = $this->ozon('-')) !== null) {
+            return $oz;
+        }
         $ctx = $this->ctx();
         if ($html = $this->locked($ctx, 'costs')) {
             return $html;
@@ -542,6 +579,9 @@ final class FinanceController
 
     public function storage(): string
     {
+        if (($oz = $this->ozon('-')) !== null) {
+            return $oz;
+        }
         $ctx = $this->ctx();
         if ($html = $this->locked($ctx, 'storage')) {
             return $html;
@@ -564,6 +604,9 @@ final class FinanceController
 
     public function ads(): string
     {
+        if (($oz = $this->ozon('ads')) !== null) {
+            return $oz;
+        }
         $ctx = $this->ctx();
         if ($html = $this->locked($ctx, 'ads')) {
             return $html;
@@ -593,13 +636,16 @@ final class FinanceController
 
     public function expenses(): string
     {
+        if (($oz = $this->ozon('expenses')) !== null) {
+            return $oz;
+        }
         $ctx = $this->ctx();
         if ($html = $this->locked($ctx, 'expenses')) {
             return $html;
         }
         $only = Finance::$commonExpenses ? '' : ' AND e.store_id IN (' . (implode(',', $ctx['activeIds']) ?: '0') . ')';
         $items = DB::all('SELECT e.*, s.name store_name FROM fin_expenses e LEFT JOIN stores s ON s.id = e.store_id
-            WHERE e.user_id = ? AND e.day BETWEEN ? AND ?' . $only . ' ORDER BY e.day DESC, e.id DESC', [(int) $ctx['account']['id'], $ctx['from'], $ctx['to']]);
+            WHERE e.user_id = ? AND e.marketplace = \'wb\' AND e.day BETWEEN ? AND ?' . $only . ' ORDER BY e.day DESC, e.id DESC', [(int) $ctx['account']['id'], $ctx['from'], $ctx['to']]);
         return $this->render('expenses', $ctx, ['items' => $items]);
     }
 
@@ -633,7 +679,7 @@ final class FinanceController
     {
         $ctx = $this->requireEdit();
         $only = Finance::$commonExpenses ? '' : ' AND store_id IN (' . (implode(',', $ctx['activeIds']) ?: '0') . ')';
-        DB::exec('DELETE FROM fin_expenses WHERE id = ? AND user_id = ?' . $only, [(int) $id, (int) $ctx['account']['id']]);
+        DB::exec('DELETE FROM fin_expenses WHERE id = ? AND user_id = ? AND marketplace = \'wb\'' . $only, [(int) $id, (int) $ctx['account']['id']]);
         flash('success', 'Расход удалён.');
         $this->back('expenses');
     }

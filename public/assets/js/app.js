@@ -160,10 +160,13 @@
     var tip = document.getElementById('finDynTip');
     var statsEl = document.getElementById('finDynStats');
     var MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+    // Если ряд уже по месяцам (ГГГГ-ММ) — группировка всегда месячная
+    var monthly = !!(dyn.series.length && /^\d{4}-\d{2}$/.test(dyn.series[0].k));
     var state = {
       metric: store.get('lz-dyn-metric', 'revenue'),
-      group: store.get('lz-dyn-group', dyn.series.length > 26 ? 'month' : 'week')
+      group: store.get('lz-dyn-group', (monthly || dyn.series.length > 26) ? 'month' : 'week')
     };
+    if (monthly) { state.group = 'month'; }
     if (!dyn.metrics[state.metric]) state.metric = 'revenue';
 
     var isPct = function (m) { return m === 'margin'; };
@@ -189,7 +192,7 @@
     var buckets = function () {
       var out = [], idx = {};
       dyn.series.forEach(function (p) {
-        var key = state.group === 'month' ? p.k.slice(0, 7) : p.k;
+        var key = (monthly || state.group === 'month') ? p.k.slice(0, 7) : p.k;
         if (!(key in idx)) { idx[key] = out.length; out.push({ k: key, revenue: 0, profit: 0, pay: 0, cost: 0, logistics: 0, commission: 0, ads: 0, qty: 0, n: 0 }); }
         var b = out[idx[key]];
         for (var f in b) if (f !== 'k' && f !== 'n') b[f] += p[f] || 0;
@@ -225,7 +228,7 @@
       box.querySelectorAll('[data-dyn="group"] button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-value') === state.group); });
 
       // Итоги над графиком
-      var unit = state.group === 'month' ? 'месяц' : 'неделю';
+      var unit = (monthly || state.group === 'month') ? 'месяц' : 'неделю';
       var total = isPct(m) ? null : real.reduce(function (a, v) { return a + v; }, 0);
       var avg = real.length ? (isPct(m) ? (function () {
         var r = data.reduce(function (a, b) { return a + b.revenue; }, 0), p = data.reduce(function (a, b) { return a + b.profit; }, 0);
@@ -233,7 +236,7 @@
       })() : total / real.length) : null;
       var bestI = -1;
       vals.forEach(function (v, i) { if (v !== null && (bestI < 0 || v > vals[bestI])) bestI = i; });
-      var lbl = function (b) { return state.group === 'month' ? monthLabel(b.k) : 'нед. с ' + weekLabel(b.k); };
+      var lbl = function (b) { return (monthly || state.group === 'month') ? monthLabel(b.k) : 'нед. с ' + weekLabel(b.k); };
       statsEl.innerHTML = (total !== null ? '<div>Итого<b>' + fmtFull(total, m) + '</b></div>' : '<div>За период<b>' + fmtFull(avg, m) + '</b></div>') +
         (!isPct(m) ? '<div>В среднем за ' + unit + '<b>' + fmtFull(avg, m) + '</b></div>' : '') +
         (bestI >= 0 ? '<div>Лучший период — ' + lzEsc(lbl(data[bestI])) + '<b>' + fmtFull(vals[bestI], m) + '</b></div>' : '');
@@ -264,7 +267,7 @@
           bars[i] = el('path', { d: barPath(cx - bw / 2, zeroY, y(v), bw), 'class': 'b' + (v < 0 ? ' neg' : '') }, svg);
         }
         if (i % every === 0) {
-          el('text', { x: cx, y: H - 6, 'text-anchor': 'middle' }, svg).textContent = state.group === 'month' ? monthLabel(b.k) : weekLabel(b.k);
+          el('text', { x: cx, y: H - 6, 'text-anchor': 'middle' }, svg).textContent = (monthly || state.group === 'month') ? monthLabel(b.k) : weekLabel(b.k);
         }
       });
       if (avg !== null && !isPct(m) && n > 2) {
@@ -278,7 +281,7 @@
           dynPlot.classList.add('hovering');
           bars.forEach(function (p) { if (p) p.classList.remove('hl'); });
           if (bars[i]) bars[i].classList.add('hl');
-          var title = state.group === 'month' ? monthLabel(b.k) + ' · ' + b.n + ' ' + (b.n === 1 ? 'отчёт' : b.n < 5 ? 'отчёта' : 'отчётов') : 'Неделя с ' + weekLabel(b.k) + '.' + b.k.slice(2, 4);
+          var title = (monthly || state.group === 'month') ? monthLabel(b.k) : ('Неделя с ' + weekLabel(b.k) + '.' + b.k.slice(2, 4));
           var sub = m === 'profit' || m === 'margin' ? 'выручка ' + fmtFull(b.revenue, 'revenue') : (m === 'revenue' ? 'прибыль ' + fmtFull(b.profit, 'profit') : '');
           tip.innerHTML = '<div class="t">' + lzEsc(title) + '</div><div class="v">' + fmtFull(vals[i], m) + '</div>' + (sub ? '<div class="s">' + sub + '</div>' : '');
           tip.hidden = false;

@@ -9,7 +9,7 @@ namespace App\Core;
  */
 final class Migrator
 {
-    public const VERSION = 24;
+    public const VERSION = 25;
 
     private const AD_PAYMENTS_DDL = "CREATE TABLE IF NOT EXISTS wb_ad_payments (
         store_id    INT UNSIGNED NOT NULL,
@@ -370,6 +370,10 @@ final class Migrator
                 // Пересчёт сумм в рубли по курсу ЦБ: настройка кабинета и кэш курсов
                 self::addColumn('users', 'show_rub', 'TINYINT(1) NOT NULL DEFAULT 0');
                 self::run(self::FX_DDL);
+            }
+            if ($version < 25) {
+                // Прочие расходы — по площадке: общие расходы без магазина не считаются дважды в финансах WB и Ozon
+                self::addColumn('fin_expenses', 'marketplace', "VARCHAR(8) NOT NULL DEFAULT 'wb' AFTER store_id");
             }
             if ($version < 24) {
                 // Ozon: площадка магазина, ключи и курсоры синхронизации Ozon, таблицы oz_*; название сервиса

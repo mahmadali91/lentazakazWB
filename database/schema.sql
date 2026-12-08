@@ -407,6 +407,7 @@ CREATE TABLE IF NOT EXISTS fin_expenses (
   id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id     INT UNSIGNED NOT NULL,
   store_id    INT UNSIGNED NULL,
+  marketplace VARCHAR(8) NOT NULL DEFAULT 'wb',  -- площадка расхода: wb | ozon
   day         DATE NOT NULL,
   category    VARCHAR(80) NOT NULL,
   nm_id       BIGINT NULL,

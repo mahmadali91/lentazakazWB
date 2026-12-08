@@ -321,7 +321,7 @@ final class ApiTools
         foreach ($res['periods'] as $k => $p) {
             $cols[] = ['period' => Finance::periodLabel($k, $group), 'key' => $k] + self::metrics($p);
         }
-        $exp = DB::all('SELECT category, SUM(amount) amount FROM fin_expenses WHERE user_id = ? AND day BETWEEN ? AND ? GROUP BY category ORDER BY amount DESC',
+        $exp = DB::all("SELECT category, SUM(amount) amount FROM fin_expenses WHERE user_id = ? AND marketplace = 'wb' AND day BETWEEN ? AND ? GROUP BY category ORDER BY amount DESC",
             [(int) $account['id'], $from, $to]);
         return ['period' => ['from' => $from, 'to' => $to], 'group' => $group, 'labels' => Finance::LABELS, 'columns' => $cols,
             'total' => self::metrics($res['total']), 'expenses_by_category' => array_map([self::class, 'typed'], $exp)];
