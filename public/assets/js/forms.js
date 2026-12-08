@@ -48,4 +48,18 @@
       label.classList.toggle('has-file', !!name);
     });
   });
+  // Формы таблиц (себестоимость): после сохранения возвращаемся на то же место страницы, а не наверх
+  try {
+    var keyScroll = 'lz-scroll:' + location.pathname;
+    var savedY = sessionStorage.getItem(keyScroll);
+    if (savedY !== null) {
+      sessionStorage.removeItem(keyScroll);
+      window.scrollTo(0, parseInt(savedY, 10) || 0);
+    }
+    document.querySelectorAll('form[data-keep-scroll]').forEach(function (form) {
+      form.addEventListener('submit', function () {
+        try { sessionStorage.setItem(keyScroll, String(window.scrollY || 0)); } catch (e) {}
+      });
+    });
+  } catch (e) {}
 })();

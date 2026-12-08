@@ -58,8 +58,8 @@ $fmt = static fn($v) => $v !== null ? num_ru((float) $v) : '—';
               </form>
             <?php else: ?><?= $fmt($p['cost_price']) ?><?php endif; ?>
           </td>
-          <td class="num <?= (float) $p['margin_fbo'] < 0 ? 'neg' : '' ?>"><?= $p['margin_fbo'] !== null ? num_ru($p['margin_fbo'], 1) . '%' : '—' ?></td>
-          <td class="num <?= (float) $p['margin_fbs'] < 0 ? 'neg' : '' ?>"><?= $p['margin_fbs'] !== null ? num_ru($p['margin_fbs'], 1) . '%' : '—' ?></td>
+          <td class="num <?= (float) $p['margin_fbo'] < 0 ? 'neg' : '' ?>" data-m="fbo"><?= $p['margin_fbo'] !== null ? num_ru($p['margin_fbo'], 1) . '%' : '—' ?></td>
+          <td class="num <?= (float) $p['margin_fbs'] < 0 ? 'neg' : '' ?>" data-m="fbs"><?= $p['margin_fbs'] !== null ? num_ru($p['margin_fbs'], 1) . '%' : '—' ?></td>
           <td class="num small">FBO <?= $fmt($p['stock_fbo']) ?><br>FBS <?= $fmt($p['stock_fbs']) ?></td>
           <td class="num"><?= (int) $p['sold30'] > 0 ? (int) $p['sold30'] : '—' ?><div class="muted small"><?= (float) $p['revenue30'] > 0 ? num_ru($p['revenue30']) : '' ?></div></td>
           <td class="small"><?php
@@ -98,20 +98,35 @@ $fmt = static fn($v) => $v !== null ? num_ru((float) $v) : '—';
   </div>
 <?php endif; ?>
 <script>
-  // Сохранение себестоимости по Enter/Tab: отправляем форму с одним полем
-  document.querySelectorAll('form.cost-form input[type=text]').forEach(function (inp) {
-    inp.addEventListener('keydown', function (e) {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();
-      var form = inp.form;
-      if (inp.value.trim() === '' && inp.defaultValue === '') return;
-      form.submit();
+  // Себестоимость сохраняется без перезагрузки (Enter или уход из поля) — страница не прыгает наверх, маржа строки пересчитывается
+  (function () {
+    function fmt(v) { return v === null || v === undefined ? '—' : (Math.round(v * 10) / 10).toLocaleString('ru-RU') + '%'; }
+    function save(form) {
+      var input = form.querySelector('input[name^="cost["]');
+      if (!input || input.value === input.dataset.saved) return;
+      var row = form.closest('tr'), key = input.name.slice(5, -1);
+      input.classList.remove('cost-ok', 'cost-err'); input.classList.add('cost-saving');
+      fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (j) {
+          var it = (j.items || {})[key];
+          input.dataset.saved = input.value;
+          input.classList.remove('cost-saving'); input.classList.add('cost-ok');
+          setTimeout(function () { input.classList.remove('cost-ok'); }, 1500);
+          if (it && row) {
+            ['fbo', 'fbs'].forEach(function (k) {
+              var td = row.querySelector('[data-m="' + k + '"]'); if (!td) return;
+              td.textContent = fmt(it[k]); td.classList.toggle('neg', it[k] !== null && it[k] < 0);
+            });
+          }
+        })
+        .catch(function () { input.classList.remove('cost-saving'); input.classList.add('cost-err'); if (window.lzToast) window.lzToast('Не удалось сохранить себестоимость — проверьте связь и попробуйте ещё раз'); });
+    }
+    document.querySelectorAll('form.cost-form').forEach(function (form) {
+      var input = form.querySelector('input[name^="cost["]');
+      if (input) input.dataset.saved = input.value;
+      form.addEventListener('submit', function (e) { e.preventDefault(); save(form); });
+      if (input) input.addEventListener('change', function () { save(form); });
     });
-    inp.addEventListener('blur', function () {
-      if (inp.value !== inp.defaultValue && inp.value.trim() !== '' && inp.defaultValue === '') {
-        // первичное заполнение пустого поля — сохраняем, чтобы не потерять ввод при переходе
-        inp.form.submit();
-      }
-    });
-  });
+  })();
 </script>

@@ -16,7 +16,7 @@ $empty = count(array_filter($items, $noCost));
 <p class="muted small">Товары из отчётов за период. Себестоимость — закупка + доставка до склада + упаковка на 1 шт. Она общая с разделом «<a href="/app/products">Товары</a>» (там же — загрузка из CSV).
   Если у размеров разная себестоимость — нажмите «Размеры» и укажите её для каждого размера; пустое поле размера — берётся себестоимость товара.
   <?= $empty ? '<b>Без себестоимости: ' . $empty . '</b> — они сверху.' : 'У всех товаров себестоимость указана.' ?></p>
-<form method="post" action="/app/finance/costs">
+<form method="post" action="/app/finance/costs" data-keep-scroll>
   <?= csrf_field() ?><?= $hidden ?>
   <div class="card" style="padding:0">
     <div class="table-wrap">

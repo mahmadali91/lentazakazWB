@@ -179,6 +179,25 @@ final class OzonProductsController
             $updated += DB::exec('UPDATE oz_products SET cost_price = ? WHERE store_id = ? AND sku = ?',
                 [self::num($cost), (int) $m[1], (int) $m[2]]);
         }
+        // Сохранение из таблицы без перезагрузки страницы: отвечаем новой маржой строки
+        if (str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json')) {
+            $account = Auth::account();
+            $settings = OzonUnitEcon::settings($account);
+            $target = (float) ($settings['margin'] ?? 10);
+            $out = [];
+            foreach (array_keys($costs) as $key) {
+                if (!preg_match('/^(\d+)_(\d+)$/', (string) $key, $m) || !in_array((int) $m[1], $storeIds, true)) {
+                    continue;
+                }
+                $p = DB::one('SELECT * FROM oz_products WHERE store_id = ? AND sku = ?', [(int) $m[1], (int) $m[2]]);
+                $store = DB::one('SELECT * FROM stores WHERE id = ?', [(int) $m[1]]) ?: [];
+                if ($p) {
+                    $c = OzonUnitEcon::priceCases($p, $store, $settings, $target);
+                    $out[$key] = ['cost' => $p['cost_price'] !== null ? (float) $p['cost_price'] : null, 'fbo' => $c['fbo']['margin'], 'fbs' => $c['fbs']['margin']];
+                }
+            }
+            json_response(['ok' => true, 'items' => $out]);
+        }
         flash('success', 'Сохранено. Изменено товаров: ' . $updated . '.');
         redirect('/app/products?' . http_build_query(['q' => input('q', ''), 'empty' => input('empty', '')]));
     }

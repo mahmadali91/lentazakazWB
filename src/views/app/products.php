@@ -27,7 +27,7 @@ $countryNames = ['RU' => 'Россия', 'KG' => 'Кыргызстан', 'KZ' =>
     <?php if (!$products): ?>
       <div class="empty"><div class="ico"><?= icon('box', 28) ?></div><h3>Товаров пока нет</h3><p>Товары появляются автоматически вместе с заказами после синхронизации с WB.</p></div>
     <?php else: ?>
-      <form method="post" action="/app/products" class="p-desktop">
+      <form method="post" action="/app/products" class="p-desktop" data-keep-scroll>
         <?= csrf_field() ?>
         <input type="hidden" name="q" value="<?= e($q) ?>"><input type="hidden" name="empty" value="<?= $onlyEmpty ? '1' : '' ?>">
         <div class="table-wrap">

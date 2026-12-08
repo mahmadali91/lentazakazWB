@@ -782,3 +782,6 @@ html.side-min .sidebar .logo { padding: 4px 0 18px; }
 .secret-input.reveal { -webkit-text-security: none; }
 .row > .pw-wrap { flex: 1 1 220px; min-width: 0; }
 .row > .pw-wrap input { width: 100%; }
+.cost-form input.cost-saving { opacity: .6; }
+.cost-form input.cost-ok { border-color: var(--ok); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 25%, transparent); transition: box-shadow .3s; }
+.cost-form input.cost-err { border-color: var(--bad); }
