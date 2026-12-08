@@ -776,3 +776,9 @@ html.side-min .sidebar .logo { padding: 4px 0 18px; }
 .perf-form input { flex: 1 1 200px; min-width: 0; }
 .perf-form .btn { flex: none; }
 .perf-add summary { cursor: pointer; color: var(--accent); font-size: 14px; }
+/* Ключи API: символы скрыты, но это не поле пароля — браузер не подставляет логин и пароль сайта */
+.secret-input { -webkit-text-security: disc; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em; }
+.secret-input:placeholder-shown { -webkit-text-security: none; font-family: inherit; letter-spacing: normal; }
+.secret-input.reveal { -webkit-text-security: none; }
+.row > .pw-wrap { flex: 1 1 220px; min-width: 0; }
+.row > .pw-wrap input { width: 100%; }

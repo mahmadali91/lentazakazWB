@@ -71,8 +71,8 @@ $canAdd = count($stores) < (int) $plan['stores'];
           <?php else: ?>
             <form method="post" action="/app/stores/<?= (int) $s['id'] ?>/ads" class="row perf-form">
               <?= csrf_field() ?>
-              <input type="text" name="perf_client_id" placeholder="Client ID: …@advertising.performance.ozon.ru" autocomplete="off" required aria-label="Client ID Performance API">
-              <input type="password" name="perf_secret" placeholder="Client Secret" autocomplete="off" required aria-label="Client Secret Performance API">
+              <input type="text" name="perf_client_id" placeholder="Client ID: …@advertising.performance.ozon.ru" autocomplete="off" autocapitalize="none" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" required aria-label="Client ID Performance API">
+              <input type="text" name="perf_secret" class="secret-input" placeholder="Client Secret" autocomplete="off" autocapitalize="none" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" required aria-label="Client Secret Performance API">
               <button class="btn btn-sm">Подключить</button>
             </form>
             <div class="hint small muted">Кабинет Ozon → Настройки → API-ключи → вкладка <b>Performance API</b> → «Создать аккаунт» (сервисный аккаунт) → скопируйте Client ID и Client Secret.
@@ -127,8 +127,8 @@ $canAdd = count($stores) < (int) $plan['stores'];
             <?php if ($isOz): ?>
               <label>Новый ключ Seller API Ozon</label>
               <div class="row" style="gap:8px;align-items:flex-start">
-                <input type="text" name="client_id" value="<?= e($s['client_id']) ?>" inputmode="numeric" placeholder="Client-Id" style="max-width:160px" required>
-                <input type="text" name="api_key" class="grow" placeholder="Api-Key — если старый истёк или вы добавили роли" required autocomplete="off">
+                <input type="text" name="client_id" value="<?= e($s['client_id']) ?>" inputmode="numeric" placeholder="Client-Id" style="max-width:160px" required autocomplete="off" autocapitalize="none" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other">
+                <input type="text" name="api_key" class="grow secret-input" placeholder="Api-Key — если старый истёк или вы добавили роли" required autocomplete="off" autocapitalize="none" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other">
               </div>
               <button class="btn btn-sm" style="margin-top:8px">Проверить и сохранить ключ</button>
             <?php else: ?>
@@ -198,16 +198,16 @@ $canAdd = count($stores) < (int) $plan['stores'];
           <?= csrf_field() ?><input type="hidden" name="marketplace" value="ozon">
           <div class="field"><label for="ozname">Название (необязательно)</label><input id="ozname" type="text" name="name" value="<?= e(old('name')) ?>" placeholder="Например: Ozon основной"></div>
           <div class="row" style="align-items:flex-start">
-            <div class="field" style="width:180px"><label for="ozcid">Client-Id</label><input id="ozcid" type="text" name="client_id" inputmode="numeric" value="<?= e(old('client_id')) ?>" placeholder="123456" required></div>
-            <div class="field grow" style="min-width:220px"><label for="ozkey">Api-Key</label><input id="ozkey" type="text" name="api_key" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required autocomplete="off"></div>
+            <div class="field" style="width:180px"><label for="ozcid">Client-Id</label><input id="ozcid" type="text" name="client_id" inputmode="numeric" value="<?= e(old('client_id')) ?>" placeholder="123456" required autocomplete="off" autocapitalize="none" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other"></div>
+            <div class="field grow" style="min-width:220px"><label for="ozkey">Api-Key</label><input id="ozkey" type="text" name="api_key" class="secret-input" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required autocomplete="off" autocapitalize="none" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other"></div>
           </div>
           <div class="hint" style="margin:-6px 0 14px"><?= icon('lock', 12) ?> Ключ проверяется в Ozon (компания, роли, срок действия) и хранится в зашифрованном виде.</div>
           <details class="perf-add" style="margin-bottom:14px">
             <summary>Реклама — Ozon Performance API <span class="muted small">(необязательно, можно добавить позже)</span></summary>
             <p class="small muted" style="margin:8px 0">Отдельный ключ для расходов на продвижение по SKU: кабинет Ozon → Настройки → API-ключи → вкладка <b>Performance API</b> → «Создать аккаунт».</p>
             <div class="row" style="align-items:flex-start">
-              <div class="field grow" style="min-width:220px"><label for="ozpcid">Client ID</label><input id="ozpcid" type="text" name="perf_client_id" placeholder="…@advertising.performance.ozon.ru" autocomplete="off"></div>
-              <div class="field grow" style="min-width:200px"><label for="ozpsec">Client Secret</label><input id="ozpsec" type="password" name="perf_secret" autocomplete="off"></div>
+              <div class="field grow" style="min-width:220px"><label for="ozpcid">Client ID</label><input id="ozpcid" type="text" name="perf_client_id" placeholder="…@advertising.performance.ozon.ru" autocomplete="off" autocapitalize="none" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other"></div>
+              <div class="field grow" style="min-width:200px"><label for="ozpsec">Client Secret</label><input id="ozpsec" type="text" name="perf_secret" class="secret-input" autocomplete="off" autocapitalize="none" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other"></div>
             </div>
           </details>
           <div class="row store-fin">
