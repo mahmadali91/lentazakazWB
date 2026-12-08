@@ -9,7 +9,7 @@ namespace App\Core;
  */
 final class Migrator
 {
-    public const VERSION = 29;
+    public const VERSION = 30;
 
     private const AD_PAYMENTS_DDL = "CREATE TABLE IF NOT EXISTS wb_ad_payments (
         store_id    INT UNSIGNED NOT NULL,
@@ -370,6 +370,15 @@ final class Migrator
                 // Пересчёт сумм в рубли по курсу ЦБ: настройка кабинета и кэш курсов
                 self::addColumn('users', 'show_rub', 'TINYINT(1) NOT NULL DEFAULT 0');
                 self::run(self::FX_DDL);
+            }
+            if ($version < 30) {
+                // Товары Ozon: один цвет модели — отдельный товар (размеры внутри), а не вся модель целиком.
+                // Себестоимость прежних групп переносится в новые; уценённые SKU остаются с основным товаром.
+                if ($version >= 29) {
+                    foreach (DB::all("SELECT id FROM stores WHERE marketplace = 'ozon'") as $st) {
+                        \App\Services\OzonProducts::rebuildGroups((int) $st['id']);
+                    }
+                }
             }
             if ($version < 29) {
                 // Товары Ozon как в WB: модель (карточка с размерами) → варианты (артикул) → SKU (в т. ч. уценённые).

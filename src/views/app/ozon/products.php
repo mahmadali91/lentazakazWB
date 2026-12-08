@@ -7,9 +7,11 @@ $fmt = static fn($v) => $v === null ? '' : rtrim(rtrim(number_format((float) $v,
 $signed = static fn(?float $v): string => $v === null ? '—' : ($v < 0 ? '−' : '+') . money(abs($v));
 $minus = static fn(?float $v): string => $v === null ? '—' : ((float) $v != 0.0 ? '−' . money(abs((float) $v)) : '0');
 $cats = OzonFinance::CATEGORIES;
-$sizeLabel = static function (array $v): string {
-    $parts = array_filter([$v['size'] ? 'р. ' . $v['size'] : null, $v['color'] ?: null]);
-    return $parts ? implode(' · ', $parts) : ((string) $v['offer_id'] !== '' ? (string) $v['offer_id'] : 'SKU ' . $v['skus'][0]['sku']);
+// Размер: «р. 44»; если у артикула сразу несколько размеров (размерная сетка) — «размеры 42, 44, 46»
+$sizeText = static fn(?string $s): ?string => $s ? (str_contains($s, ',') ? 'размеры ' : 'р. ') . $s : null;
+// Строка размера: цвет у товара общий, поэтому здесь только размер (иначе — артикул)
+$sizeLabel = static function (array $v) use ($sizeText): string {
+    return $sizeText($v['size']) ?? ((string) $v['offer_id'] !== '' ? (string) $v['offer_id'] : 'SKU ' . $v['skus'][0]['sku']);
 };
 // Расшифровка: расчёт на 1 шт по тарифам и факт по начислениям за 30 дней
 $breakdown = static function (?array $c, array $f) use ($cats, $minus, $signed): string {
@@ -106,8 +108,9 @@ $breakdown = static function (?array $c, array $f) use ($cats, $minus, $signed):
                     <?php else: ?><div class="p-thumb"></div><?php endif; ?>
                     <div style="min-width:0">
                       <div style="font-weight:600;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="<?= e($g['name']) ?>"><?= e($g['name']) ?></div>
-                      <div class="small muted"><?= $g['multi'] ? count($g['variants']) . ' ' . plural(count($g['variants']), 'размер', 'размера', 'размеров') : ($g['offer_id'] ? 'арт. ' . e($g['offer_id']) : '') ?><?php
-                        if (!$g['multi'] && ($single['size'] || $single['color'])): ?> · <?= e(trim(($single['size'] ? 'р. ' . $single['size'] : '') . ($single['size'] && $single['color'] ? ' · ' : '') . ($single['color'] ?? ''))) ?><?php endif; ?></div>
+                      <?php $gColor = $g['variants'][0]['color'] ?? null;
+                        $gInfo = array_filter([$gColor, $g['multi'] ? count($g['variants']) . ' ' . plural(count($g['variants']), 'размер', 'размера', 'размеров') : $sizeText($single['size']), !$g['multi'] && $g['offer_id'] ? 'арт. ' . $g['offer_id'] : null]); ?>
+                      <div class="small muted"><?= e(implode(' · ', $gInfo)) ?></div>
                       <div class="small muted">SKU <?= e(implode(', ', array_slice(array_merge(...array_map(static fn($v) => array_column($v['skus'], 'sku'), $g['variants'])), 0, 3))) ?><?= $g['skus'] > 3 ? ' и ещё ' . ($g['skus'] - 3) : '' ?><?= $g['discounted'] ? ' · уценённых ' . (int) $g['discounted'] : '' ?><?= $multi ? ' · ' . e($g['store_name']) : '' ?></div>
                     </div>
                   </div>
@@ -181,7 +184,7 @@ $breakdown = static function (?array $c, array $f) use ($cats, $minus, $signed):
     <div class="card">
       <div class="card-title"><?= icon('zap', 18) ?> Откуда берутся цифры</div>
       <div class="src-list small">
-        <div><b>Товар и размеры</b> — карточка Ozon (модель): размеры и цвета одного товара в одной строке. SKU с тем же артикулом (уценённые копии) — вместе с товаром.</div>
+        <div><b>Товар и размеры</b> — как карточка WB: каждый цвет — отдельный товар, его размеры — внутри (себестоимость можно указать на товар и на размер). Уценённые SKU с тем же артикулом — вместе с основным товаром, их продажи и расходы считаются в нём.</div>
         <div><b>Расчёт на 1 шт</b> — по тарифам Ozon для товара (комиссия по категории и схеме, эквайринг, магистраль и последняя миля), налог — по ставке магазина.</div>
         <div><b>Факт 30 дн</b> — по начислениям Ozon за <?= e(date('d.m', strtotime($factFrom))) ?>–<?= e(date('d.m', strtotime($factTo))) ?>: выручка, комиссия, логистика с невыкупами и возвратами, реклама за заказ, эквайринг, утилизация, себестоимость и налог.</div>
         <div><b>Себестоимость, прочие расходы</b> — ваши значения.</div>

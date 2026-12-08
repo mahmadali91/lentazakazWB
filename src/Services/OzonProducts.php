@@ -69,7 +69,7 @@ final class OzonProducts
     public const ATTR_SIZE = [4295];
     public const ATTR_COLOR = [10096];
 
-    /** Модель (карточка, объединяющая размеры и цвета), размер и цвет из /v4/product/info/attributes. */
+    /** Модель (карточка Ozon, объединяющая размеры и цвета), размер и цвет из /v4/product/info/attributes. */
     public static function applyAttributes(int $storeId, array $item): void
     {
         $val = static function (array $ids) use ($item): ?string {
@@ -100,12 +100,20 @@ final class OzonProducts
     }
 
     /**
-     * Группы товаров: модель Ozon (карточка с размерами), иначе артикул продавца, иначе SKU.
-     * SKU с тем же артикулом (уценённые копии и т. п.) попадают в модель основного товара.
+     * Группы товаров, как карточки WB: один цвет одной модели Ozon — один товар, размеры внутри.
+     * Ключ: «m:<модель>:<цвет>»; если у модели цвета нет ни у одного товара — «m:<модель>» (только размеры);
+     * если у этого товара цвета нет, а у соседних есть — отдельно по артикулу («o:<артикул>»), иначе SKU («s:<sku>»).
+     * SKU с тем же артикулом (уценённые копии без карточки) попадают в товар основного SKU.
      */
     public static function regroup(int $storeId): void
     {
-        $rows = DB::all('SELECT sku, offer_id, model_id, price, own_cost FROM oz_products WHERE store_id = ?', [$storeId]);
+        $rows = DB::all('SELECT sku, offer_id, model_id, color_name, price, own_cost FROM oz_products WHERE store_id = ?', [$storeId]);
+        $modelHasColor = [];
+        foreach ($rows as $r) {
+            if ((int) $r['model_id'] > 0 && trim((string) $r['color_name']) !== '') {
+                $modelHasColor[(int) $r['model_id']] = true;
+            }
+        }
         $offerGrp = [];
         $offerOwn = [];
         foreach ($rows as $r) {
@@ -113,9 +121,9 @@ final class OzonProducts
             if ($offer === '') {
                 continue;
             }
-            $g = (int) $r['model_id'] > 0 ? 'm:' . (int) $r['model_id'] : null;
-            // Основной товар (с ценой) задаёт модель для всех SKU этого артикула
-            $rank = ($g !== null ? 2 : 0) + ((float) $r['price'] > 0 ? 1 : 0);
+            $g = self::groupKey($r, $modelHasColor);
+            // Основной товар (с моделью и ценой) задаёт группу для всех SKU этого артикула
+            $rank = ((int) $r['model_id'] > 0 ? 2 : 0) + ((float) $r['price'] > 0 ? 1 : 0);
             if ($g !== null && (!isset($offerGrp[$offer]) || $rank > $offerGrp[$offer][1])) {
                 $offerGrp[$offer] = [$g, $rank];
             }
@@ -129,6 +137,38 @@ final class OzonProducts
             $own = $offer !== '' && $r['own_cost'] === null ? ($offerOwn[$offer] ?? null) : $r['own_cost'];
             DB::exec('UPDATE oz_products SET grp = ?, own_cost = ? WHERE store_id = ? AND sku = ?', [$g, $own, $storeId, $r['sku']]);
         }
+    }
+
+    /** Ключ группы по модели и цвету; null — у товара нет модели (решает артикул). */
+    private static function groupKey(array $r, array $modelHasColor): ?string
+    {
+        $model = (int) $r['model_id'];
+        if ($model <= 0) {
+            return null;
+        }
+        $color = mb_strtolower(trim((string) $r['color_name']));
+        if ($color !== '') {
+            return 'm:' . $model . ':' . mb_substr($color, 0, 100);
+        }
+        if (empty($modelHasColor[$model])) {
+            return 'm:' . $model;
+        }
+        $offer = trim((string) $r['offer_id']);
+        return $offer !== '' ? 'o:' . mb_substr($offer, 0, 120) : 's:' . $r['sku'];
+    }
+
+    /**
+     * Пересборка групп после смены правила: себестоимость старой группы переходит в новые
+     * (самая частая — товару, отличающаяся — своя у размера), пустые старые группы удаляются.
+     */
+    public static function rebuildGroups(int $storeId): void
+    {
+        self::seedGroupCosts($storeId);
+        DB::exec('DELETE g FROM oz_group_costs g LEFT JOIN oz_products p ON p.store_id = g.store_id AND p.grp = g.grp
+            WHERE g.store_id = ? AND p.sku IS NULL', [$storeId]);
+        DB::exec('UPDATE oz_products p JOIN oz_group_costs g ON g.store_id = p.store_id AND g.grp = p.grp
+            SET p.own_cost = NULL WHERE p.store_id = ? AND p.own_cost = g.cost_price', [$storeId]);
+        self::applyCosts($storeId);
     }
 
     /** Итоговая себестоимость каждого SKU: своя у варианта, иначе — модели. Пустое значение не затирает старое. */

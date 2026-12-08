@@ -1407,7 +1407,7 @@ function mz_product_info_item(array $product): array
         'description_category_id' => $product['category_id'],
         'type_id' => 970000000,
         // Три соседних товара — размеры одной модели (карточки)
-        'model_info' => ['model_id' => 700000000 + intdiv((int) $product['index'], 3), 'count' => 3],
+        'model_info' => ['model_id' => 700000000 + intdiv((int) $product['index'], 6), 'count' => 6],
     ];
 }
 
@@ -1423,10 +1423,10 @@ function mz_product_attributes(array $input): array
             'sku' => $product['sku'],
             'offer_id' => $product['offer_id'],
             'name' => $product['name'],
-            'model_info' => ['model_id' => 700000000 + intdiv($i, 3), 'count' => 3],
+            'model_info' => ['model_id' => 700000000 + intdiv($i, 6), 'count' => 6],
             'attributes' => [
                 ['id' => 4295, 'complex_id' => 0, 'values' => [['dictionary_value_id' => 0, 'value' => $sizes[$i % 3]]]],
-                ['id' => 10096, 'complex_id' => 0, 'values' => [['dictionary_value_id' => 0, 'value' => 'чёрный']]],
+                ['id' => 10096, 'complex_id' => 0, 'values' => [['dictionary_value_id' => 0, 'value' => $i % 6 < 3 ? 'чёрный' : 'белый']]],
             ],
         ];
     }
