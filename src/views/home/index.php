@@ -1,13 +1,21 @@
 <?php
 $trial = (int) config('app.trial_days', 7);
+// После запуска Ozon для всех (настройка ozon_public) главная говорит о WB и Ozon
+$ozonLive = App\Core\DB::setting('ozon_public') === '1';
 $shot = static fn(string $name, string $alt, string $cls = '') => '<figure class="shot ' . $cls . '"><div class="mock-bar"><i></i><i></i><i></i></div>'
     . '<img src="/assets/img/screens/' . $name . '.webp" alt="' . e($alt) . '" loading="lazy" decoding="async"></figure>';
 ?>
 <section class="hero">
   <div class="container">
+    <?php if ($ozonLive): ?>
+    <span class="badge badge-accent"><?= icon('zap', 14) ?> Данные из официального API Wildberries и Ozon</span>
+    <h1 style="margin-top:18px">Заказы <span>Wildberries</span> и <span>Ozon</span> и чистая прибыль в одном окне</h1>
+    <p class="lead">Магазины WB и Ozon в одном аккаунте и переключатель кабинетов. Живая лента заказов и отправлений, юнит-экономика по тарифам площадок и чистая прибыль по отчётам реализации и начислениям. Уведомления в MAX и Telegram.</p>
+    <?php else: ?>
     <span class="badge badge-accent"><?= icon('zap', 14) ?> Данные из официального API Wildberries</span>
     <h1 style="margin-top:18px">Все заказы <span>Wildberries</span> и чистая прибыль в одном окне</h1>
     <p class="lead">Живая лента заказов по всем схемам — FBO, FBS, DBS, DBW, самовывоз и B2B. Заказы и выкупы считаются так же, как в кабинете WB, а прибыль — по отчётам реализации. Уведомления в MAX и Telegram, несколько магазинов и валют.</p>
+    <?php endif; ?>
     <div class="row">
       <a class="btn btn-lg" href="/register">Начать бесплатно</a>
       <a class="btn btn-lg btn-ghost" href="#screens">Посмотреть сервис</a>

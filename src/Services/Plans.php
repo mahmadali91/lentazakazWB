@@ -12,7 +12,21 @@ final class Plans
 
     public static function all(): array
     {
-        return (array) config('plans', []);
+        static $plans = null;
+        if ($plans !== null) {
+            return $plans;
+        }
+        $plans = (array) config('plans', []);
+        // До запуска Ozon для всех (настройка ozon_public) в описаниях тарифов не упоминаем Ozon
+        if (\App\Core\DB::setting('ozon_public') !== '1') {
+            $strip = static fn(string $t) => str_replace([' (WB и Ozon — в любом сочетании)', ' WB или Ozon', ' WB и Ozon'], ['', '', ' WB'], $t);
+            foreach ($plans as &$p) {
+                $p['tagline'] = $strip((string) ($p['tagline'] ?? ''));
+                $p['features'] = array_map($strip, (array) ($p['features'] ?? []));
+            }
+            unset($p);
+        }
+        return $plans;
     }
 
     public static function paid(): array

@@ -68,7 +68,7 @@ final class AdminController
             'cronLast' => DB::setting('cron_last_run'),
             'expiring' => DB::all('SELECT u.*, (SELECT COUNT(*) FROM stores s WHERE s.user_id = u.id) AS stores_count FROM users u
                             WHERE u.owner_id IS NULL AND ' . self::FILTERS['expiring'][1] . ' ORDER BY u.plan_expires_at LIMIT 20'),
-            'errors'   => DB::all('SELECT s.id, s.name, s.last_error, s.last_error_at, u.email, u.id AS user_id FROM stores s JOIN users u ON u.id = s.user_id
+            'errors'   => DB::all('SELECT s.id, s.name, s.marketplace, s.last_error, s.last_error_at, u.email, u.id AS user_id FROM stores s JOIN users u ON u.id = s.user_id
                             WHERE s.last_error IS NOT NULL ORDER BY s.last_error_at DESC LIMIT 20'),
             'log'      => DB::all('SELECT l.*, s.name FROM sync_log l JOIN stores s ON s.id = l.store_id ORDER BY l.id DESC LIMIT 30'),
         ], 'app');
@@ -457,6 +457,14 @@ final class AdminController
             redirect($back);
         };
         switch ($section) {
+            case 'market':
+                // Название сервиса и подключение Ozon для всех клиентов (пока выключено — только администраторам)
+                $name = mb_substr(trim((string) input('app_name', '')), 0, 80);
+                DB::setSetting('cfg.app.name', $name !== '' ? $name : 'Аналитика маркетплейсов');
+                DB::setSetting('cfg.mail.from_name', $name !== '' ? $name : 'Аналитика маркетплейсов');
+                DB::setSetting('ozon_public', input('ozon_public') ? '1' : '0');
+                flash('success', 'Сохранено. Ozon для клиентов: ' . (input('ozon_public') ? 'включён' : 'только администраторам') . '.');
+                redirect($back);
             case 'company':
                 // Реквизиты исполнителя (оферта, политика конфиденциальности, подвал сайта)
                 $inn = preg_replace('/\D/', '', (string) input('company_inn', ''));

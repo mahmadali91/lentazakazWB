@@ -151,7 +151,8 @@ final class ApiV1Controller
                     'protocolVersion' => in_array($asked, self::PROTOCOLS, true) ? $asked : self::PROTOCOLS[0],
                     'capabilities' => ['tools' => ['listChanged' => false]],
                     'serverInfo' => ['name' => 'lenta-zakazov-wb', 'title' => (string) config('app.name'), 'version' => APP_VERSION],
-                    'instructions' => 'Данные кабинета продавца Wildberries «' . $user['email'] . '» в сервисе «' . config('app.name') . '» (только чтение). '
+                    'instructions' => 'Данные кабинета продавца Wildberries и Ozon «' . $user['email'] . '» в сервисе «' . config('app.name') . '» (только чтение). '
+                        . 'Инструменты с префиксом ozon_ — по магазинам Ozon (ozon_account_info, ozon_orders_summary, ozon_finance_summary и др.), остальные — по WB. '
                         . 'Начните с account_info (магазины и тариф) и sync_status (работает ли загрузка из WB). '
                         . 'Заказы — orders_summary и list_orders; чистая прибыль по отчётам реализации WB — finance_summary, finance_opiu, finance_sku, finance_reports, finance_order. '
                         . 'Суммы в рублях, даты — ' . date_default_timezone_get() . '.',

@@ -71,7 +71,7 @@
     <div class="table-wrap"><table class="table">
       <thead><tr><th>Магазин</th><th>Пользователь</th><th>Ошибка</th><th>Когда</th></tr></thead>
       <tbody><?php foreach ($errors as $er): ?>
-        <tr><td><?= e($er['name']) ?></td><td><a href="/admin/users/<?= (int) $er['user_id'] ?>"><?= e($er['email']) ?></a></td><td class="small"><?= e($er['last_error']) ?></td><td class="nowrap small"><?= date_ru($er['last_error_at']) ?></td></tr>
+        <tr><td><span class="mp-badge mp-<?= ($er['marketplace'] ?? 'wb') === 'ozon' ? 'ozon' : 'wb' ?>"><?= ($er['marketplace'] ?? 'wb') === 'ozon' ? 'Ozon' : 'WB' ?></span> <?= e($er['name']) ?></td><td><a href="/admin/users/<?= (int) $er['user_id'] ?>"><?= e($er['email']) ?></a></td><td class="small"><?= e($er['last_error']) ?></td><td class="nowrap small"><?= date_ru($er['last_error_at']) ?></td></tr>
       <?php endforeach; ?></tbody>
     </table></div>
   </div>

@@ -11,7 +11,7 @@ final class HomeController
     public function index(): string
     {
         return view('home/index', [
-            'title' => 'Лента заказов Wildberries в реальном времени',
+            'title' => \App\Core\DB::setting('ozon_public') === '1' ? 'Заказы и прибыль Wildberries и Ozon' : 'Лента заказов Wildberries в реальном времени',
             'plans' => array_filter(Plans::all(), static fn($p) => $p['public'] ?? true),
             'user'  => Auth::user(),
         ], 'main');

@@ -16,7 +16,7 @@ $vid = static fn(string $name, string $caption): string => '<figure class="help-
     . '<source src="/assets/video/help/' . $name . '.mp4" type="video/mp4"></video><figcaption>' . icon('zap', 14) . ' Видео со звуком: ' . e($caption) . '</figcaption></figure>';
 $cronCmd = '/usr/local/bin/php' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION;
 $toc = ['dash' => 'Дашборд', 'cron' => 'Фоновая синхронизация (CRON)', 'clients' => 'Клиенты', 'client' => 'Карточка клиента и тарифы', 'payments' => 'Платежи',
-    'settings' => 'Настройки сервиса', 'api' => 'API и Claude', 'update' => 'Обновление сайта', 'trouble' => 'Если что-то не работает'];
+    'settings' => 'Настройки сервиса', 'ozon' => 'Ozon', 'api' => 'API и Claude', 'update' => 'Обновление сайта', 'trouble' => 'Если что-то не работает'];
 ?>
 <div class="topbar"><h1>Инструкция администратора</h1></div>
 <?= App\Core\View::partial('admin/_nav', ['tab' => 'help']) ?>
@@ -118,6 +118,14 @@ $toc = ['dash' => 'Дашборд', 'cron' => 'Фоновая синхрониз
       <li>В Claude: «Настройки» → «Коннекторы» → «Добавить пользовательский коннектор», вставьте адрес.</li>
       <li>Инструмент <code>admin_overview</code> показывает всех клиентов, ошибки магазинов и cron; остальные — данные вашего кабинета.</li>
     </ol>
+
+    <h2 id="ozon">Ozon</h2>
+    <p>Магазины Ozon подключаются в том же аккаунте, что и WB (stores.marketplace = ozon), данные Ozon хранятся в таблицах <code>oz_*</code>. Пока в «Настройки сервиса → Маркетплейсы»
+      не включено <b>«Ozon для всех клиентов»</b>, подключить Ozon могут только администраторы — так удобно проверить всё на своём магазине перед запуском.
+      Синхронизация Ozon идёт в том же cron: отправления каждые 5 минут, товары, цены и остатки, начисления по дням, отчёт о реализации; ошибки видны в журнале и в карточке клиента.</p>
+    <p>Проверка расчётов без настоящего ключа: запустите имитатор Ozon <code>php -S 127.0.0.1:8090 tools/mock-ozon.php</code>, в <code>config/config.php</code> укажите
+      <code>'ozon' => ['hosts' => ['seller' => 'http://127.0.0.1:8090', 'performance' => 'http://127.0.0.1:8090']]</code> и выполните <code>php tools/ozon-selftest.php</code> (на сервере этого делать не нужно).
+      API и MCP: инструменты Ozon называются <code>ozon_*</code> (ozon_account_info, ozon_finance_summary и другие).</p>
 
     <h2 id="update">Обновление сайта</h2>
     <ol class="help-steps">

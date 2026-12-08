@@ -127,6 +127,17 @@ final class ApiTools
             ];
         }
         $out = [];
+        // Магазины Ozon: инструменты ozon_* (сводка, список отправлений, товары, финансы, начисления…)
+        if (DB::value("SELECT 1 FROM stores WHERE user_id = ? AND marketplace = 'ozon' LIMIT 1", [(int) $account['id']])) {
+            foreach (OzonApiTools::definitions($account) as $d) {
+                if ($d['name'] === 'admin_overview') {
+                    continue;
+                }
+                $out[] = ['name' => 'ozon_' . $d['name'], 'title' => 'Ozon: ' . mb_strimwidth($d['description'], 0, 60, '…'),
+                    'description' => 'Ozon. ' . $d['description'], 'inputSchema' => $d['inputSchema'],
+                    'annotations' => ['readOnlyHint' => true, 'openWorldHint' => false]];
+            }
+        }
         foreach ($tools as $name => $t) {
             $schema = ['type' => 'object', 'properties' => (object) $t['properties']];
             if (!empty($t['required'])) {
@@ -145,8 +156,11 @@ final class ApiTools
         if (!in_array($name, $names, true)) {
             throw new \InvalidArgumentException("Неизвестный инструмент: $name. Доступны: " . implode(', ', $names));
         }
+        if (str_starts_with($name, 'ozon_')) {
+            return OzonApiTools::call(substr($name, 5), $args, $account);
+        }
         $plan = Plans::forUser($account);
-        // Инструменты API/MCP пока по магазинам WB (Ozon — отдельными инструментами)
+        // Инструменты WB — по магазинам WB (Ozon — инструменты ozon_*)
         $active = StoreService::activeIds((int) $account['id'], $plan, 'wb');
         $storeIds = $active;
         // Инструменты администратора работают с магазинами любых клиентов — store_id проверяют сами
@@ -603,7 +617,7 @@ final class ApiTools
         $clients = DB::all("SELECT u.id, u.email login, u.name, u.role, u.is_blocked, u.plan_code, u.plan_expires_at, u.created_at, u.last_login_at, u.note,
                 (SELECT COUNT(*) FROM stores s WHERE s.user_id = u.id) stores, (SELECT COUNT(*) FROM users m WHERE m.owner_id = u.id) team
             FROM users u WHERE u.owner_id IS NULL ORDER BY u.created_at DESC LIMIT $limit");
-        $errors = DB::all('SELECT s.id, s.user_id, u.email owner, s.name, s.last_error, s.last_error_at FROM stores s JOIN users u ON u.id = s.user_id
+        $errors = DB::all('SELECT s.id, s.user_id, u.email owner, s.marketplace, s.name, s.last_error, s.last_error_at FROM stores s JOIN users u ON u.id = s.user_id
             WHERE s.last_error IS NOT NULL ORDER BY s.last_error_at DESC LIMIT 50');
         $cron = DB::setting('cron_last_run');
         $tg = ['configured' => Telegram::enabled(), 'username' => (string) config('telegram.bot_username', '')];
@@ -644,7 +658,7 @@ final class ApiTools
                 $s['fin_state'] = json_decode((string) $s['fin_state'], true) ?: [];
                 $s['recent_errors'] = array_map([self::class, 'typed'], DB::all('SELECT created_at, source, message FROM sync_log WHERE store_id = ? AND ok = 0 ORDER BY id DESC LIMIT 3', [$s['id']]));
                 return $s;
-            }, DB::all("SELECT s.id, s.user_id, u.email owner, s.name, s.currency, s.is_active, s.created_at, s.scopes,
+            }, DB::all("SELECT s.id, s.user_id, u.email owner, s.marketplace, s.name, s.currency, s.is_active, s.created_at, s.scopes,
                     (SELECT COUNT(*) FROM wb_reports r WHERE r.store_id = s.id AND r.report_id > 0) reports_api,
                     (SELECT COUNT(*) FROM wb_reports r WHERE r.store_id = s.id AND r.report_id > 0 AND r.detail_done = 1) reports_api_loaded,
                     s.fin_ok_at, s.fin_next_at, s.fin_state,

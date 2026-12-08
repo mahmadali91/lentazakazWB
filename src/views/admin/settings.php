@@ -2,6 +2,17 @@
 <?= App\Core\View::partial('admin/_nav', ['tab' => 'settings']) ?>
 
 <div class="stack page-narrow">
+  <form method="post" action="/admin/settings" class="card" id="set-market">
+    <?= csrf_field() ?>
+    <input type="hidden" name="section" value="market">
+    <div class="card-title"><?= icon('store', 18) ?> Маркетплейсы</div>
+    <div class="field"><label for="appn">Название сервиса</label><input id="appn" type="text" name="app_name" value="<?= e((string) config('app.name')) ?>" maxlength="80" placeholder="Аналитика маркетплейсов"></div>
+    <label class="check"><input type="checkbox" name="ozon_public" value="1" <?= App\Core\DB::setting('ozon_public') === '1' ? 'checked' : '' ?>>
+      <span><b>Ozon для всех клиентов</b> — подключение магазинов Ozon в разделе «Магазины». Выключено — Ozon видят только администраторы (проверка перед запуском).</span></label>
+    <p class="small muted" style="margin:8px 0 0">Магазинов Ozon подключено: <b><?= (int) App\Core\DB::value("SELECT COUNT(*) FROM stores WHERE marketplace = 'ozon'") ?></b>. Лимит магазинов тарифа общий для WB и Ozon.</p>
+    <div style="margin-top:14px"><button class="btn btn-sm">Сохранить</button></div>
+  </form>
+
   <form method="post" action="/admin/settings" class="card" id="set-company">
     <?= csrf_field() ?>
     <input type="hidden" name="section" value="company">

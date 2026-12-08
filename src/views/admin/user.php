@@ -72,7 +72,7 @@ $names = ['pending' => 'Ожидает', 'succeeded' => 'Оплачен (ЮKassa
       <?php foreach ($stores as $s): $scopes = json_decode((string) $s['scopes'], true) ?: []; ?>
         <div class="top-item" style="align-items:flex-start">
           <div class="grow">
-            <b><?= e($s['name']) ?></b> <?= (int) $s['is_active'] ? '' : '<span class="badge">пауза</span>' ?> <?= $s['last_error'] ? '<span class="badge badge-cancel">ошибка</span>' : '' ?>
+            <span class="mp-badge mp-<?= ($s['marketplace'] ?? 'wb') === 'ozon' ? 'ozon' : 'wb' ?>"><?= ($s['marketplace'] ?? 'wb') === 'ozon' ? 'Ozon' : 'WB' ?></span> <b><?= e($s['name']) ?></b> <?= (int) $s['is_active'] ? '' : '<span class="badge">пауза</span>' ?> <?= $s['last_error'] ? '<span class="badge badge-cancel">ошибка</span>' : '' ?>
             <div class="small muted"><?= e($s['seller_name']) ?><?= $s['seller_tin'] ? ' · ИНН ' . e($s['seller_tin']) : '' ?> · токен до <?= date_ru($s['token_expires_at'], false) ?></div>
             <div class="small muted">Категории: <?= e(implode(', ', array_keys(array_filter(array_intersect_key($scopes, App\Services\StoreService::SCOPE_LABELS))))) ?: '—' ?></div>
             <?php if ($s['last_error']): ?><div class="small" style="color:var(--bad)"><?= e($s['last_error']) ?></div><?php endif; ?>
